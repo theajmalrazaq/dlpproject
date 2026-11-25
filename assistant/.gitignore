@@ -1,0 +1,16 @@
+# Python environments & secrets
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Output directories & caches
+output/
+output_*/
+*.jsonl
