@@ -1,0 +1,183 @@
+\documentclass[conference,10pt]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{multirow}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage[font=footnotesize,skip=2pt]{caption}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\tabcolsep}{3.2pt}
+\newcommand{\pmstd}[2]{#1{\scriptsize$\pm$#2}}
+
+\begin{document}
+
+\title{Emotion, Genre, and Time Trends in Urdu Podcasts:\\ Weak LLM Labels vs.\ Human Labels}
+
+\author{\IEEEauthorblockN{Rania Shoaib \quad and \quad \textcolor{red}{[Partner name]}}
+\IEEEauthorblockA{BS (CS), Deep Learning Course Project, Phase 2\\
+\textcolor{red}{[roll numbers]} \quad Notebook: \texttt{phase2/dlp-project-phase2.ipynb}}}
+
+\maketitle
+
+\begin{abstract}
+We study emotion and genre recognition on 49{,}951 transcribed clips (305 episodes) of Urdu podcasts that carry two kinds of targets: weak emotion labels produced by Qwen (7 classes) and human labels (12 emotions, 13 genres). We embed every clip with multilingual-E5, XLM-R (mean and \texttt{<s>} pooling) and our own Word2Vec, train logistic-regression and PyTorch MLP classifiers on both label sources, and evaluate all models on human labels of held-out episodes. Qwen agrees only slightly with humans ($\kappa=0.18$) because it calls 90\% of clips neutral. Training on human labels beats training on Qwen labels for every encoder (MLP macro-F1$_7$ 0.280 vs.\ 0.232 on E5); the best model (E5 + acoustic features, MLP) reaches macro-F1$_{12}$ 0.217 and UAR$_{12}$ 0.233. Genre is far easier: 0.42 clip-level and 0.66 episode-level macro-F1 over 9 genres. Qwen-based trends underestimate the non-neutral share in every genre by 17--56 points and produce 10 ``significant'' genre differences that human labels do not confirm. A from-scratch forward loss correction with a human-estimated noise-transition matrix lifts Qwen-trained models from 0.170 to 0.254 macro-F1 and beats human-only training when fewer than about 25\% of the training episodes are human-labeled.
+\end{abstract}
+
+\section{Problem and Data}
+Each clip (6--30\,s, mean 23\,s) has a Whisper transcript corrected by students (\texttt{human\_transcript}), a text summary of prosody (\texttt{audio\_features}), a Qwen label and a human label; each episode has a human genre. The released data was messy, and we handled each issue explicitly: free-text emotion labels with typos and synonyms were mapped to the 12 official classes (104 ambiguous labels such as \emph{mixed}, \emph{analytical} were dropped); free-text genres were mapped to the official list and the episode genre is the majority vote of its clips (42 episodes have no usable genre); 541 duplicate rows and 369 empty transcripts were removed; 1{,}975 physically implausible dynamic-range values ($>$120\,dB) were set to missing and imputed with the training median. The acoustic summary was parsed into 16 numeric features. Human labels are 60.5\% neutral, Qwen labels 90.1\%. Only 9 genres have $\geq$3 episodes (Politics 124, Business 40, Social/Cultural 29, Showbiz 25, Religious 15, Health 9, Crime 9, Sports 4, IT 3); Fitness and Food have none.
+
+\textbf{Split.} All clips of an episode stay in one split, stratified by genre: 215 train / 29 validation / 61 test episodes (33{,}558 / 5{,}249 / 11{,}144 clips). Model selection uses validation episodes only; every model, including those trained on Qwen labels, is tested against \emph{human} labels of the test episodes. Metrics are macro-F1 and UAR; every trained model is run with 3 seeds (mean$\pm$std). To compare label sets, the 12 human classes are mapped to Qwen's 7: excited, hopeful$\to$happy; sympathetic$\to$sad; contempt, sarcastic$\to$disgust.
+
+\textbf{Hypotheses.} \emph{H1 (main):} an MLP trained on human labels on top of multilingual-E5 beats the same model trained on Qwen labels on held-out human-labeled episodes, and acoustic features help further. \emph{H2:} transcript corrections change embeddings only slightly and barely affect downstream results. \emph{H3:} text embeddings capture genre (topic) much better than emotion (tone).
+
+\section{Method}
+\textbf{Encoders (Task 1).} \texttt{xlm-roberta-base} with mean pooling and with first-token pooling (pooling ablation), \texttt{intfloat/multilingual-e5-base} (mean pooling, ``query:'' prefix), all run in fp16 on a T4 and cached to disk, and a 300-d skip-gram Word2Vec trained by us on training-episode transcripts only (no test leakage). A 2-D autoencoder ($d\!\to\!256\!\to\!64\!\to\!2$ and back, MSE) trained on training clips is used for visualization.
+
+\textbf{Original vs.\ corrected transcripts.} The released CSVs contain only the corrected transcript. However, for 95.2\% of clips Qwen's rationale quotes an ${\approx}8$-word span of the \emph{original} Whisper text verbatim. We align each quote to the corrected transcript (fuzzy alignment, score $\geq$60; 44{,}236 reliable pairs) and rebuild a \emph{pseudo-original} transcript by putting the Whisper span back. 17{,}285 spans (39.1\%) were changed by annotators (mean WER 0.25, CER 0.15). Because only the quoted span can be restored, all measured effects are lower bounds.
+
+\textbf{Classifiers (Task 2).} Baseline: class-balanced logistic regression. Ours: PyTorch MLP (Linear--BatchNorm--GELU--Dropout 0.3, 512 and 256 units), AdamW, cross-entropy with $1/\sqrt{n_c}$ class weights, early stopping on validation macro-F1. Each is trained on Qwen-7, Human-7 and Human-12 targets, on each embedding, plus ablations: no class weights, text$\oplus$16 acoustic features, acoustic only.
+
+\textbf{Genre (Task 3).} Same classifiers on clip embeddings; 5-fold \texttt{StratifiedGroupKFold} grouped by episode (each episode predicted once, out-of-fold), repeated over 3 seeds; clip predictions are aggregated per episode by majority vote or by averaged probabilities. No Qwen genre labels were released, so only human genre is used.
+
+\textbf{Trends (Task 4).} Clips are placed in 5-minute bins by \texttt{start\_s}; per episode we compute the share of each emotion per bin and average over the episodes of a genre with 95\% $t$-intervals \emph{across episodes}. Transition matrices $P(e_{t+1}\!=\!B\mid e_t\!=\!A)$ are computed per genre. Genre differences are tested by permuting episode genre labels (5{,}000 permutations) on the squared distance between mean trend curves over the first 12 bins, for raw curves (\emph{level+shape}) and per-episode centered curves (\emph{shape only}), omnibus and pairwise with Benjamini--Hochberg correction.
+
+\textbf{Advanced component (from scratch).} (A) Focal loss $-\alpha_y(1-p_t)^\gamma\log p_t$ with effective-number weights $\alpha$, and a class-balanced sampler drawing clip $i$ with probability $\propto n_{y_i}^{-\rho}$. (B) Learning from noisy labels: we estimate the noise-transition matrix $T_{ij}=P(\text{Qwen}=j\mid\text{human}=i)$ (Laplace smoothed) on training clips and train on Qwen labels with the forward-corrected loss $-\log\,[\mathrm{softmax}(f(x))^\top T]_{\tilde y}$; at test time the clean posterior is used.
+
+\section{Results}
+\subsection{Task 1: Embeddings}
+Raw XLM-R is strongly anisotropic (mean cosine of random clip pairs 0.996, vs.\ 0.836 for E5 and 0.816 for Word2Vec). All silhouette scores are slightly negative (E5: $-0.021$ emotion, $-0.034$ genre), i.e.\ neither emotion nor genre forms compact clusters in the raw space. In the autoencoder maps (Fig.~\ref{fig:ae}) some genres occupy distinct regions (Religious, Politics along one E5 axis) and a few tight islands correspond to single episodes with an unusual transcription style, whereas all emotions overlap completely with neutral.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/ae_maps.png}
+\caption{2-D autoencoder codes of clips, colored by human emotion (top) and genre (bottom), for the four embeddings.}
+\label{fig:ae}
+\end{figure}
+
+\textbf{Corrections (H2 supported).} For changed spans, the cosine between original and corrected fragment is 0.973 for E5 against 0.849 for a different span of the same episode; for Word2Vec 0.946 vs.\ 0.645 (it reacts most, Spearman $\rho=-0.83$ with WER, since misspelled and Latin-script words are out of vocabulary). At full-clip level the cosine is $\geq$0.996 for transformers. Downstream, the E5 MLP trained on human labels scores 0.204 (corrected) vs.\ 0.202 (original text) macro-F1$_{12}$, within one seed std; a fixed model flips its decision on 3.2\% of test clips (8.7\% of edited clips). Logistic regression flips about twice as often as the MLP.
+
+\subsection{Task 2: Emotion classification}
+\textbf{Agreement.} On 49{,}114 clips with both labels, raw agreement is 0.63 but Cohen's $\kappa=0.176$ (0.206 on test episodes): slight agreement. Qwen calls 95\% of \emph{hopeful}, 89\% of \emph{sympathetic}, 87\% of \emph{contempt} and \emph{excited} and 84\% of \emph{sarcastic} clips neutral (Fig.~\ref{fig:qh}); its only usable class is anger (recall 0.39, F1 0.41), and its disgust recall is 0.01. Qwen's confidence is not calibrated: clips with confidence $>$0.9 have $\kappa=0.01$ (almost all neutral).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\columnwidth]{figures/qwen_vs_human.png}
+\caption{How Qwen labels each human emotion (row-normalized). Almost every emotion collapses to neutral.}
+\label{fig:qh}
+\end{figure}
+
+\begin{table}[t]
+\caption{Emotion macro-F1 on held-out human-labeled test episodes (mean$\pm$std, 3 seeds). Q7: trained on Qwen; H7/H12: trained on human labels; $\to$7: predictions collapsed to 7 classes.}
+\label{tab:emo}
+\centering\footnotesize
+\begin{tabular}{llcccc}
+\toprule
+Emb. & Model & Q7$\to$7 & H7$\to$7 & H12$\to$7 & H12$\to$12 \\
+\midrule
+\multicolumn{2}{l}{Always neutral} & 0.107 & -- & -- & -- \\
+\multicolumn{2}{l}{Qwen label itself} & 0.294 & -- & -- & -- \\
+\multicolumn{2}{l}{Random (prior)} & 0.142 & -- & -- & 0.083 \\
+\midrule
+XLM-R mean & LR & 0.209 & 0.219 & 0.188 & 0.140 \\
+ & MLP & \pmstd{0.209}{.003} & \pmstd{0.267}{.003} & \pmstd{0.267}{.005} & \pmstd{0.190}{.004} \\
+XLM-R \texttt{<s>} & LR & 0.209 & 0.217 & 0.191 & 0.143 \\
+ & MLP & \pmstd{0.197}{.006} & \pmstd{0.264}{.002} & \pmstd{0.265}{.003} & \pmstd{0.186}{.002} \\
+E5 & LR & 0.216 & 0.220 & 0.199 & 0.156 \\
+ & MLP & \pmstd{0.232}{.005} & \pmstd{0.280}{.004} & \pmstd{0.280}{.003} & \pmstd{0.204}{.001} \\
+Word2Vec & LR & 0.195 & 0.191 & 0.175 & 0.134 \\
+ & MLP & \pmstd{0.192}{.003} & \pmstd{0.241}{.004} & \pmstd{0.244}{.004} & \pmstd{0.178}{.003} \\
+\midrule
+\multicolumn{6}{l}{\emph{Ablations on E5 (MLP)}}\\
+\multicolumn{2}{l}{no class weights} & \pmstd{0.170}{.005} & \pmstd{0.246}{.004} & \pmstd{0.239}{.005} & \pmstd{0.165}{.002} \\
+\multicolumn{2}{l}{+ acoustic (best)} & \pmstd{\textbf{0.237}}{.009} & \pmstd{\textbf{0.292}}{.007} & \pmstd{\textbf{0.294}}{.004} & \pmstd{\textbf{0.217}}{.005} \\
+\multicolumn{2}{l}{acoustic only} & \pmstd{0.169}{.004} & \pmstd{0.182}{.004} & \pmstd{0.183}{.003} & \pmstd{0.113}{.002} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Qwen vs.\ human training (H1 supported).} Table~\ref{tab:emo}: for every encoder the human-trained MLP beats the Qwen-trained MLP (E5: 0.280 vs.\ 0.232 macro-F1$_7$; UAR 0.299 vs.\ 0.239). E5 is the best encoder and is also selected on validation (val F1 0.179 vs.\ 0.173 for XLM-R mean). Mean pooling and \texttt{<s>} pooling of XLM-R are within one std (0.267 vs.\ 0.265); Word2Vec is worst. The MLP beats logistic regression on F1 for human labels (0.204 vs.\ 0.156), but logistic regression has the higher UAR (0.241 vs.\ 0.223) because \texttt{class\_weight=balanced} pushes it toward rare-class recall at the cost of precision.
+
+\textbf{12 vs.\ 7 classes.} 12-class F1 is much lower (0.204 vs.\ 0.280) because the five extra classes are tone-dependent refinements of basic ones. Training on 12 classes and collapsing the predictions gives the same 7-class F1 as training on 7 classes for the MLP (0.280 vs.\ 0.280), so the finer labels cost nothing; for logistic regression collapsing hurts (0.199 vs.\ 0.220).
+
+\textbf{Ablations.} Removing class weighting drops F1$_{12}$ from 0.204 to 0.165 and the Qwen-trained model from 0.232 to 0.170 (close to always-neutral). Adding the 16 acoustic features gives a consistent gain (0.204$\to$0.217 F1$_{12}$), while acoustic features alone reach only 0.113: prosody complements text but the parsed summaries are too coarse to stand alone.
+
+\textbf{Best model.} E5$\oplus$acoustic MLP trained on human 12-class labels (selected on validation): macro-F1$_{12}$ 0.217$\pm$0.005, UAR$_{12}$ 0.233$\pm$0.004. Per-class F1: neutral 0.67, anger 0.36, hopeful 0.35, happy 0.33, sad 0.20, fear 0.13, sympathetic 0.13, contempt 0.11, sarcastic 0.10, disgust 0.09, excited 0.07, surprise 0.06. Fig.~\ref{fig:cm} shows that every class leaks mostly into neutral, and negative classes (disgust, contempt, sarcastic) into anger. Compared in the 7-class space with the best Qwen-trained model, it is much better on happy (0.39 vs.\ 0.15) and disgust (0.20 vs.\ 0.00) and worse only on neutral (0.67 vs.\ 0.75).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/cm_emotion.png}
+\caption{Row-normalized test confusion matrices (seed 0): best human-trained model, 12 classes (left) and best Qwen-trained model, 7 classes (right).}
+\label{fig:cm}
+\end{figure}
+
+\textbf{Error analysis.} Of 10{,}860 test clips the best model misclassifies 5{,}595. Heuristic tags over all errors: long clip $>$25\,s (2{,}689), Qwen also chose the predicted class (1{,}786), prosodically marked clip predicted neutral (975), sarcasm/contempt (832). Table~\ref{tab:err} lists ten of the model's most confident errors.
+
+\begin{table}[t]
+\caption{Ten high-confidence test errors of the best model (T: human, P: predicted, $p$: confidence).}
+\label{tab:err}
+\centering\scriptsize
+\begin{tabular}{@{}p{0.27\columnwidth}p{0.69\columnwidth}@{}}
+\toprule
+T$\to$P ($p$) & Clip content and explanation \\
+\midrule
+sarcastic$\to$happy (.90) & ``Thank you very much, we really enjoyed your software update'' to a rival guest: polite words, mocking tone; text alone reads as gratitude. \\
+neutral$\to$hopeful (.89) & ``I have great hope this will not take long, inshallah'': the words are hopeful, the annotator heard a flat analytical tone. Arguably a label error. \\
+sad$\to$neutral (.88) & Narrates the ban on his party; much softer, much slower, 57\% silence. Sadness is purely prosodic. \\
+excited$\to$hopeful (.86) & Announces entering politics, ``inshallah'' repeated; near-synonym classes (both map to happy). \\
+hopeful$\to$fear (.85) & Says people stayed home ``out of fear of inflation'' and now come out: the fear words describe the past, the speaker is hopeful. \\
+happy$\to$neutral (.84) & Proudly recounts personally delivering a 5.5M\$ cheque; faster tempo. Pride is in the voice, content is factual. \\
+surprise$\to$neutral (.82) & A chain of pointed questions about Microsoft's taxes; surprise carried by intonation, louder than usual. \\
+contempt$\to$neutral (.78) & ``A miserable, most embarrassing national embarrassment'' about DISCOs, in English loan words transliterated to Urdu script, which the encoder represents poorly. \\
+anger$\to$neutral (.75) & An entire English argument (``don't tell me Pakistan is not condemned'') transliterated into Urdu script; tokens are out of distribution. \\
+disgust$\to$anger (.70) & ``A very wrong and cheap act by our institutions'': strong disapproval, louder; disgust vs.\ anger is a boundary humans also blur. Qwen also says anger. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Task 3: Genre classification}
+Over 9 genres (258 episodes, 42{,}171 clips; Music, Education, Traveling with $<$3 episodes excluded), the best clip-level model is the E5 MLP (macro-F1 0.415$\pm$0.012, UAR 0.445), more than double the 12-class emotion F1, which supports H3 at the classification level even though silhouettes did not show it. Aggregation helps strongly: the best episode-level model is logistic regression on Word2Vec with averaged probabilities (F1 0.663$\pm$0.010, UAR 0.715, accuracy 0.721) vs.\ 0.631 with majority vote; averaged probabilities beat or match voting for 7 of 8 configurations. Without class weights, episode F1 drops to 0.468. Per-genre episode F1: Sports 0.95, Politics 0.83, Showbiz 0.77, Religious 0.73, Business 0.71, Health 0.63, Crime 0.60, IT 0.58, Social/Cultural 0.18. Main clip-level confusions: IT$\to$Business (41\%), Social/Cultural$\to$Religious (20\%), Health$\to$Social/Cultural (19\%). At episode level, 18 of 124 Politics episodes are predicted Business; most are economy episodes of one show (``FDI collapse'', ``IMF reality check'', ``energy crisis''), so the error is largely label ambiguity. Social/Cultural Issues is a catch-all genre whose clips are spread over all others.
+
+\subsection{Task 4: Emotion trends over time}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/trend_nonneutral.png}
+\caption{Share of non-neutral clips per 5-minute bin and genre, from Qwen labels (orange) and human labels (blue), with 95\% CIs across episodes.}
+\label{fig:trend}
+\end{figure*}
+Fig.~\ref{fig:trend} shows the non-neutral share over time. Contrary to our hypothesis, podcasts do \emph{not} start neutral: the first bin (introductions, greetings, teaser) is the most emotional in both sources (Politics: human 0.46 vs.\ $\approx$0.37 afterwards; Qwen 0.23 vs.\ $\approx$0.06). Human curves are otherwise flat, while Qwen's slowly rise toward the end. The time-averaged human non-neutral share exceeds Qwen's in every genre by 0.17 (Religious) to 0.56 (Education) (paired Wilcoxon $p<0.005$ for all genres with $\geq$5 episodes). Qwen gets the \emph{timing} partly right in Religious ($\rho=0.79$), Business (0.66) and Politics (0.63) but not in Social/Cultural (0.14). Emotions are sticky: every self-transition has lift $>$1 (anger 3--7, sympathetic up to 13), neutral only $\approx$1.2.
+
+\textbf{Permutation tests.} Omnibus, human labels: level+shape $p=0.008$, shape-only $p=0.097$; Qwen: $p=0.0015$ and $p=0.059$. So genres differ in emotion \emph{level} but not significantly in \emph{shape}. Pairwise after BH correction, human labels give 0 of 21 significant pairs, while Qwen labels give 10 (e.g.\ Business vs.\ Showbiz, Politics vs.\ Religious). This is the main disagreement: Qwen's few non-neutral labels are almost all anger and concentrated in a few genres, which creates spurious ``significant'' differences that the richer human labels do not support.
+
+\subsection{Task 5: Streamlit app}
+The app uses the best \emph{text-only} model (the app only receives transcripts): E5 + MLP trained on human 12-class labels (val F1 0.183, test F1 0.206), exported as a PyTorch \texttt{state\_dict} plus standardization statistics; the encoder is downloaded from Hugging Face at start-up and cached with \texttt{st.cache\_resource}. It validates that \texttt{start\_s} and \texttt{transcript} exist (clear error otherwise), shows a progress bar, a downloadable prediction table, the 5-minute emotion-trend chart and a per-clip timeline. On an unseen test episode (Health, 149 clips) it ran in 22.3\,s on 2 CPU threads (model load 3.8\,s), within the 2-minute budget. Link: \textcolor{red}{\url{https://<your-app>.streamlit.app}}; screenshot in Fig.~\ref{fig:app}.
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox[c][2.6cm][c]{0.9\columnwidth}{\centering\textcolor{red}{[Insert screenshot: \texttt{figures/app\_screenshot.png}]}}}
+% \includegraphics[width=\columnwidth]{figures/app_screenshot.png}
+\caption{Streamlit app on the held-out test episode.}
+\label{fig:app}
+\end{figure}
+
+\subsection{Advanced component}
+\textbf{(A) Imbalance.} On human 12-class labels (E5 MLP): plain CE 0.165 F1 / 0.157 UAR; $1/\sqrt{n}$-weighted CE 0.204 / 0.223; focal $\gamma{=}2$ 0.168; focal with $\alpha$ 0.182; balanced sampler ($\rho{=}1$) 0.158 F1 but the highest UAR (0.227) and rare-class recall (0.197 vs.\ 0.074), at the cost of neutral recall (0.20 vs.\ 0.77). A softer sampler ($\rho{=}0.5$) is the best compromise among the new methods (F1 0.190, UAR 0.214). Increasing $\gamma$ from 0 to 5 raises F1 only from 0.165 to 0.175. \emph{Negative result:} focal loss alone barely helps, and simple class weighting is the best scheme on macro-F1; the balanced sampler trades too much precision for recall.
+
+\textbf{(B) Noisy labels.} The estimated $T$ has diagonal 0.96 (neutral), 0.37 (anger), and $\leq$0.13 for all other emotions, with most mass in the neutral column. Forward correction raises the Qwen-trained model from 0.170 (CE) and 0.239 (weighted CE) to 0.254$\pm$0.002 macro-F1$_7$ (UAR 0.267), but stays below training on all human labels (0.280). Fig.~\ref{fig:budget}: when only 5\% or 10\% of training episodes have human labels, correcting Qwen's labels beats training on those human labels alone (0.222 vs.\ 0.205; 0.243 vs.\ 0.219); from 25\% on, direct human training wins.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/label_budget.png}
+\caption{Test macro-F1$_7$ vs.\ share of training episodes with human labels.}
+\label{fig:budget}
+\end{figure}
+
+\section{Analysis and Conclusion}
+Weak LLM labels are a poor substitute for human emotion labels in conversational Urdu: Qwen reduces emotion to ``anger or neutral'', models trained on its labels inherit that bias, and trend analyses based on it would underestimate emotion everywhere and report genre differences that do not hold. \textbf{Surprising/negative results:} (i) Qwen's own labels (macro-F1$_7$ 0.294) are better than any model trained on them (0.237) and equal to our best human-trained model collapsed to 7 classes (0.294), although our model has higher UAR (0.311 vs.\ 0.268); (ii) the best episode-level genre model uses our small Word2Vec, not a transformer; (iii) focal loss did not beat class weighting; (iv) the trend hypothesis ``podcasts start neutral'' was wrong. Absolute emotion scores remain low because emotion in these 24-second clips is largely prosodic, clips mix emotions, and the human labels come from many annotators with different thresholds for neutral. Natural next steps are real audio embeddings fused with text, and context models over neighboring clips, given the strong persistence of emotions over time.
+
+\textbf{Reproducibility.} One Kaggle notebook (T4, fixed seeds 42 and \{0,1,2\}, deterministic cuDNN) runs top to bottom in about two hours; embeddings are cached; every training run takes under 2 minutes.
+
+\end{document}
