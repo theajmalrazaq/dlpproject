@@ -65,7 +65,7 @@ Raw XLM-R is strongly anisotropic (mean cosine of random clip pairs 0.996, vs.\ 
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.82\columnwidth]{figures/qwen_vs_human.png}
+\includegraphics[width=0.68\columnwidth]{figures/qwen_vs_human.png}
 \caption{How Qwen labels each human emotion (row-normalized). Almost every emotion collapses to neutral.}
 \label{fig:qh}
 \end{figure}
@@ -144,7 +144,7 @@ Over 9 genres (258 episodes, 42{,}171 clips; Music, Education, Traveling with $<
 \subsection{Task 4: Emotion trends over time}
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.92\textwidth]{figures/trend_nonneutral.png}
+\includegraphics[width=0.85\textwidth]{figures/trend_nonneutral.png}
 \caption{Share of non-neutral clips per 5-minute bin and genre, from Qwen labels (orange) and human labels (blue), with 95\% CIs across episodes.}
 \label{fig:trend}
 \end{figure*}
@@ -170,14 +170,12 @@ The app uses the best \emph{text-only} model (the app only receives transcripts)
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{figures/label_budget.png}
+\includegraphics[width=0.85\columnwidth]{figures/label_budget.png}
 \caption{Test macro-F1$_7$ vs.\ share of training episodes with human labels.}
 \label{fig:budget}
 \end{figure}
 
 \section{Analysis and Conclusion}
-Weak LLM labels are a poor substitute for human emotion labels in conversational Urdu: Qwen reduces emotion to ``anger or neutral'', models trained on its labels inherit that bias, and trend analyses based on it would underestimate emotion everywhere and report genre differences that do not hold. \textbf{Surprising/negative results:} (i) Qwen's own labels (macro-F1$_7$ 0.294) are better than any model trained on them (0.237) and equal to our best human-trained model collapsed to 7 classes (0.294), although our model has higher UAR (0.311 vs.\ 0.268); (ii) the best episode-level genre model uses our small Word2Vec, not a transformer; (iii) focal loss did not beat class weighting; (iv) the trend hypothesis ``podcasts start neutral'' was wrong. Absolute emotion scores remain low because emotion in these 24-second clips is largely prosodic, clips mix emotions, and the human labels come from many annotators with different thresholds for neutral. Natural next steps are real audio embeddings fused with text, and context models over neighboring clips, given the strong persistence of emotions over time.
-
-\textbf{Reproducibility.} One Kaggle notebook (T4, fixed seeds 42 and \{0,1,2\}, deterministic cuDNN) runs top to bottom in about two hours; embeddings are cached; every training run takes under 2 minutes.
+Weak LLM labels are a poor substitute for human emotion labels in conversational Urdu: Qwen reduces emotion to ``anger or neutral'', models trained on its labels inherit that bias, and trend analyses based on it would underestimate emotion everywhere and report genre differences that do not hold. \textbf{Surprising/negative results:} (i) Qwen's own labels (macro-F1$_7$ 0.294) are better than any model trained on them (0.237) and equal to our best human-trained model collapsed to 7 classes (0.294), although our model has higher UAR (0.311 vs.\ 0.268); (ii) the best episode-level genre model uses our small Word2Vec, not a transformer; (iii) focal loss did not beat class weighting; (iv) the trend hypothesis ``podcasts start neutral'' was wrong. Absolute emotion scores remain low because emotion in these 24-second clips is largely prosodic, clips mix emotions, and the human labels come from many annotators with different thresholds for neutral. Next steps: audio embeddings fused with text, and context models over neighboring clips, given how persistent emotions are. \textbf{Reproducibility:} one Kaggle notebook (T4, fixed seeds, deterministic cuDNN) runs top to bottom in about two hours with cached embeddings.
 
 \end{document}
