@@ -52,3 +52,7 @@ ehthumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Project data and source cells (not to be published)
+data/
+src/
