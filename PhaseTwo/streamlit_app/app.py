@@ -79,14 +79,20 @@ st.markdown(
         color: {TEXT};
         margin: 0 0 0.35rem 0;
         line-height: 1.18;
+        text-align: center;
+    }}
+
+    .hero-title a {{
+        display: none !important;
     }}
 
     .hero-subtitle {{
         font-size: 1rem;
         color: {MUTED};
-        margin: 0 0 1.5rem 0;
+        margin: 0 auto 1.5rem auto;
         max-width: 680px;
         line-height: 1.55;
+        text-align: center;
     }}
 
     .episode-bar {{
