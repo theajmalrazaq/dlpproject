@@ -181,6 +181,14 @@ def get_bundle():
     return load_bundle(MODEL_DIR)
 
 
+def confidence_label(score):
+    if score >= 0.70:
+        return "High confidence"
+    if score >= 0.45:
+        return "Moderate confidence"
+    return "Low confidence"
+
+
 def clock(seconds):
     seconds = int(round(float(seconds)))
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -191,8 +199,8 @@ st.markdown(
     <div class="hero-wrap">
         <h1 class="hero-title">Podcast Emotion Explorer</h1>
         <div class="hero-subtitle">
-            Upload a transcribed podcast episode to map its emotion trends over time,
-            view the clip-by-clip timeline, and download predictions.
+            Upload a transcribed podcast episode CSV to map emotion trends over time,
+            or type an Urdu sentence to inspect its predicted emotion breakdown.
         </div>
     </div>
     """,
@@ -213,6 +221,95 @@ except Exception as exc:
     st.stop()
 
 labels = bundle["cfg"]["labels"]
+
+mode = st.segmented_control(
+    "Mode",
+    ["Upload Episode (CSV)", "Analyze Sentence"],
+    default="Upload Episode (CSV)",
+    label_visibility="collapsed",
+)
+if mode is None:
+    mode = "Upload Episode (CSV)"
+
+if mode == "Analyze Sentence":
+    with st.container(border=True):
+        sentence = st.text_area(
+            "Urdu sentence or clip transcript",
+            placeholder="یہاں اردو جملہ یا کلپ کا متن لکھیں…",
+            height=120,
+        )
+        run_sentence = st.button("Analyze Sentence", type="primary")
+
+    if run_sentence:
+        if not sentence.strip():
+            st.warning("Please enter an Urdu sentence to analyze.")
+            st.stop()
+        with st.spinner("Analyzing sentence…"):
+            _, s_probs = predict(bundle, [sentence.strip()])
+        st.session_state["sentence_result"] = {
+            "text": sentence.strip(),
+            "probs": s_probs[0],
+        }
+
+    s_res = st.session_state.get("sentence_result")
+    if not s_res:
+        st.info("Enter an Urdu sentence above and click **Analyze Sentence** to see its emotion breakdown.")
+        st.stop()
+
+    s_probs = s_res["probs"]
+    ranked = sorted(zip(labels, s_probs), key=lambda kv: kv[1], reverse=True)
+    top_emo, top_p = ranked[0]
+    sec_emo, sec_p = ranked[1]
+
+    band(
+        [
+            ("Predicted Emotion", top_emo.capitalize(), confidence_label(float(top_p))),
+            ("Confidence", f"{top_p:.1%}", "Top emotion probability"),
+            ("Runner-Up", sec_emo.capitalize(), f"{sec_p:.1%} probability"),
+        ]
+    )
+
+    ranked_df = pd.DataFrame(ranked, columns=["emotion", "probability"])
+    ranked_df["emotion_label"] = ranked_df["emotion"].str.capitalize()
+
+    chart_col, stats_col = st.columns([1.8, 1], gap="medium")
+    with chart_col:
+        with st.container(border=True):
+            st.subheader("Emotion Probability Breakdown")
+            bars = (
+                alt.Chart(ranked_df)
+                .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                .encode(
+                    y=alt.Y("emotion:N", sort=None, title=None),
+                    x=alt.X("probability:Q", title="Probability", axis=alt.Axis(format="%")),
+                    color=alt.Color("emotion:N", scale=emotion_scale(labels), legend=None),
+                    tooltip=[
+                        alt.Tooltip("emotion_label:N", title="Emotion"),
+                        alt.Tooltip("probability:Q", title="Confidence", format=".1%"),
+                    ],
+                )
+            )
+            st.altair_chart(styled(bars, 340), width="stretch")
+
+    with stats_col:
+        with st.container(border=True):
+            st.subheader("All Scores")
+            st.dataframe(
+                ranked_df[["emotion_label", "probability"]],
+                hide_index=True,
+                width="stretch",
+                height=340,
+                column_config={
+                    "emotion_label": st.column_config.TextColumn("Emotion"),
+                    "probability": st.column_config.ProgressColumn(
+                        "Probability",
+                        format="percent",
+                        min_value=0.0,
+                        max_value=1.0,
+                    ),
+                },
+            )
+    st.stop()
 
 with st.container(border=True):
     uploaded = st.file_uploader(
@@ -430,7 +527,7 @@ with tab_table:
             "predicted_emotion": st.column_config.TextColumn("Emotion", width="small"),
             "confidence": st.column_config.ProgressColumn(
                 "Confidence",
-                format="%.0%",
+                format="percent",
                 min_value=0.0,
                 max_value=1.0,
                 width="small",
