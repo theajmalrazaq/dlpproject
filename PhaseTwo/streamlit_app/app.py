@@ -10,6 +10,7 @@ import streamlit as st
 from emotion_core import load_bundle, normalize_columns, predict, trend_table, validate
 
 APP_DIR = Path(__file__).resolve().parent
+MODEL_DIR = APP_DIR / "model"
 
 BG = "#FFFFFF"
 SURFACE = "#F8FAFC"
@@ -34,21 +35,6 @@ EMO_COLORS = {
     "hopeful": "#0D9488",
 }
 
-
-def _first_dir(*candidates):
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
-    return candidates[0]
-
-
-MODEL_DIR = _first_dir(
-    APP_DIR / "model",
-    APP_DIR.parent / "model",
-    Path.cwd() / "model",
-    Path.cwd() / "phase2" / "deliverables" / "streamlit_app" / "model",
-    Path.cwd() / "PhaseTwo" / "streamlit_app" / "model",
-)
 
 st.set_page_config(
     page_title="Podcast Emotion Explorer",
