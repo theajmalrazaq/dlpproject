@@ -26,7 +26,9 @@ class MLP(nn.Module):
         return self.net(x)
 
 
-def load_bundle(model_dir="model"):
+def load_bundle(model_dir=None):
+    if model_dir is None:
+        model_dir = Path(__file__).resolve().parent / "model"
     model_dir = Path(model_dir)
     cfg = json.loads((model_dir / "config.json").read_text())
     tok = AutoTokenizer.from_pretrained(cfg["encoder"])

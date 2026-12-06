@@ -10,7 +10,29 @@ import ui
 from emotion_core import load_bundle, normalize_columns, predict, trend_table, validate
 
 APP_DIR = Path(__file__).resolve().parent
-FIG_DIR = APP_DIR.parent / "report" / "figures"
+
+
+def _first_dir(*candidates):
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
+
+
+# Look for the model and the figures next to this file first, then under the
+# repository root Streamlit Cloud runs from, whichever name the folder has.
+MODEL_DIR = _first_dir(
+    APP_DIR / "model",
+    APP_DIR.parent / "model",
+    Path.cwd() / "model",
+    Path.cwd() / "phase2" / "deliverables" / "streamlit_app" / "model",
+    Path.cwd() / "Phase 2" / "streamlit_app" / "model",
+)
+FIG_DIR = _first_dir(
+    APP_DIR.parent / "report" / "figures",
+    Path.cwd() / "phase2" / "deliverables" / "report" / "figures",
+    Path.cwd() / "Phase 2" / "report" / "figures",
+)
 
 st.set_page_config(
     page_title="Emotion Instrument · Urdu podcasts",
@@ -26,7 +48,7 @@ COLOR_SCALE = alt.Scale(domain=ORDER, range=[ui.EMO_COLORS[c] for c in ORDER])
 
 @st.cache_resource(show_spinner=False)
 def get_bundle():
-    return load_bundle(APP_DIR / "model")
+    return load_bundle(MODEL_DIR)
 
 
 def clock(seconds):
