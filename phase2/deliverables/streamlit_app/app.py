@@ -4,7 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from emotion_core import load_bundle, predict, trend_table, validate
+from emotion_core import load_bundle, normalize_columns, predict, trend_table, validate
 
 st.set_page_config(page_title="Urdu Podcast Emotion Analyzer", page_icon="🎙️", layout="wide")
 
@@ -19,7 +19,8 @@ def get_bundle():
 
 
 st.title("🎙️ Urdu Podcast Emotion Analyzer")
-st.caption("Upload a transcribed podcast episode (CSV with at least the columns `start_s` and `transcript`). "
+st.caption("Upload a transcribed podcast episode (CSV with at least the columns `start_s` and `transcript`; "
+           "`human_transcript` is also accepted). "
            "Every clip gets one of 12 emotions; the trend shows the share of each emotion per 5-minute bin.")
 
 bundle = get_bundle()
@@ -42,6 +43,7 @@ except Exception as e:
     st.error(f"Could not read the file as CSV: {e}")
     st.stop()
 
+df = normalize_columns(df)
 errors = validate(df)
 if errors:
     for msg in errors:

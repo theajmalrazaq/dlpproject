@@ -52,4 +52,6 @@ ehthumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+src/
+
 

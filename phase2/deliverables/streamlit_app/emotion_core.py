@@ -72,6 +72,20 @@ def predict(bundle, texts, progress=None):
     return labels[P.argmax(1)], P
 
 
+TRANSCRIPT_ALIASES = ["human_transcript", "gemini_transcript", "text", "urdu_transcript"]
+
+
+def normalize_columns(df):
+    """trim header whitespace and map a known transcript column onto 'transcript' if it is missing"""
+    df = df.rename(columns=lambda c: str(c).strip())
+    if "transcript" not in df.columns:
+        for alias in TRANSCRIPT_ALIASES:
+            if alias in df.columns:
+                df = df.rename(columns={alias: "transcript"})
+                break
+    return df
+
+
 def validate(df):
     """returns a list of error messages (empty if the CSV can be used)"""
     errors = []
