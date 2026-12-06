@@ -55,3 +55,12 @@ htmlcov/
 src/
 
 
+
+# Kept locally, not on GitHub
+data/
+phase2/notebooks/
+phase2/deliverables/demo_test_episode.csv
+phase2/deliverables/__huggingface_repos__.json
+phase2/deliverables/__results___files/
+phase2/deliverables/README.md
+phase2/deliverables/figures/
