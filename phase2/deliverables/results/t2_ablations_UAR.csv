@@ -1,0 +1,9 @@
+variant,embedding,model,Trained on Qwen (7) → eval 7,Trained on Human (7) → eval 7,Trained on Human (12) → eval 7,Trained on Human (12) → eval 12
+main,e5,LogReg,0.260 ± 0.000,0.311 ± 0.000,0.302 ± 0.000,0.241 ± 0.000
+main,e5,MLP,0.239 ± 0.003,0.299 ± 0.003,0.297 ± 0.004,0.223 ± 0.004
+ablation: no class weights,e5,MLP,0.180 ± 0.003,0.232 ± 0.004,0.230 ± 0.005,0.157 ± 0.002
+ablation: no class weights,e5,LogReg,0.178 ± 0.000,0.205 ± 0.000,0.201 ± 0.000,0.132 ± 0.000
+ablation: + acoustic,e5+ac,MLP,0.238 ± 0.012,0.313 ± 0.003,0.311 ± 0.003,0.233 ± 0.004
+ablation: + acoustic,e5+ac,LogReg,0.266 ± 0.000,0.327 ± 0.000,0.310 ± 0.000,0.238 ± 0.000
+ablation: acoustic only,acoustic,MLP,0.187 ± 0.002,0.191 ± 0.001,0.188 ± 0.005,0.116 ± 0.002
+ablation: acoustic only,acoustic,LogReg,0.214 ± 0.000,0.209 ± 0.000,0.201 ± 0.000,0.138 ± 0.000

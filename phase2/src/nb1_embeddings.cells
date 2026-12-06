@@ -1,0 +1,403 @@
+##CELL md
+# Phase 2 — Emotion, Genre, and Time Trends in Urdu Podcasts
+
+**Deep Learning course project, Phase 2.** One notebook, runs top to bottom on Kaggle (GPU T4 x2, Internet ON, dataset `phase2_data` attached). Expected total runtime: about 1.5–2 hours.
+
+| Part | Content |
+|---|---|
+| 0 | Setup: data loading and cleaning, acoustic features, episode split, encoders, shared training utilities |
+| 1 | Data exploration and **Task 1**: text embeddings (two+ encoders, pooling, original vs corrected transcript, autoencoder visualization) |
+| 2 | **Task 2**: emotion classification on Qwen vs human labels, agreement analysis, 12- vs 7-class, ablations, error analysis |
+| 3 | **Task 3**: genre classification at clip and episode level |
+| 4 | **Task 4**: emotion trends over time per genre, transition matrices, permutation tests |
+| 5 | **Task 5**: Streamlit app (export best model, test on an unseen episode, deploy) |
+| 6 | **Advanced component**: imbalance-robust training (focal loss + class-balanced sampler) and noisy-label loss correction |
+
+### Overall hypothesis (stated before running the experiments)
+> **H1.** Qwen's weak labels collapse almost everything to *neutral*, so a classifier trained on them learns a "neutral detector". A classifier trained on the (fewer) **human labels**, on top of a **contrastively trained multilingual sentence encoder (multilingual-E5)**, will reach a clearly higher **macro-F1 / UAR on held-out human-labeled episodes** than the same classifier trained on Qwen labels.
+>
+> **H2.** Correcting the Whisper transcripts changes the embeddings only slightly (high cosine similarity), so corrections will have a small effect on downstream emotion classification.
+>
+> **H3.** Genre is mostly a *topic* property and is well captured by text embeddings; emotion is mostly a *prosodic* property and is only weakly separable from text.
+
+##INCLUDE setup
+
+##CELL md
+# Part 1 — Data overview & Task 1: Text Embeddings
+
+## 1. Data exploration
+
+Before modeling we look at the properties listed in Section 3.2 of the project description: class imbalance, two different label sets, genre distribution, clip length, and Whisper loops.
+
+##CELL code
+fig, axes = plt.subplots(1, 3, figsize=(18, 4.5))
+h = df["h12"].value_counts().reindex(EMO12).fillna(0)
+axes[0].barh(h.index[::-1], h.values[::-1], color="#4C72B0"); axes[0].set_title(f"Human labels (12 classes, n={int(h.sum()):,})")
+q = df["q7"].value_counts().reindex(EMO7).fillna(0)
+axes[1].barh(q.index[::-1], q.values[::-1], color="#DD8452"); axes[1].set_title(f"Qwen labels (7 classes, n={int(q.sum()):,})")
+g = df.groupby("episode")["genre_ep"].first().value_counts()
+axes[2].barh(g.index[::-1], g.values[::-1], color="#55A868"); axes[2].set_title(f"Episodes per genre (n={int(g.sum())})")
+for ax in axes: ax.set_xscale("log")
+plt.tight_layout(); savefig("t1_label_distributions"); plt.show()
+
+print("Share of neutral  -> human: {:.1%} | Qwen: {:.1%}".format((df.h12 == "neutral").mean() / df.h12.notna().mean(),
+                                                               (df.q7 == "neutral").mean() / df.q7.notna().mean()))
+print("Episodes without any usable genre:", df.groupby('episode')['genre_ep'].first().isna().sum())
+
+##CELL code
+fig, axes = plt.subplots(1, 3, figsize=(18, 4))
+df["duration_s"].clip(0, 31).hist(bins=40, ax=axes[0]); axes[0].set_title("Clip duration (s)")
+df["text"].str.split().str.len().hist(bins=40, ax=axes[1]); axes[1].set_title("Words per clip (corrected transcript)")
+df.groupby("episode")["minute"].max().hist(bins=30, ax=axes[2]); axes[2].set_title("Episode length (minutes)")
+plt.tight_layout(); savefig("t1_lengths"); plt.show()
+
+# Whisper "loops": the same n-gram repeated many times inside one clip
+def max_ngram_repeat(t, n=3):
+    w = urdu_tokenize(t)
+    grams = [" ".join(w[i:i + n]) for i in range(len(w) - n + 1)]
+    return max(Counter(grams).values()) if grams else 0
+
+df["loop_score"] = df["text"].map(max_ngram_repeat)
+print(f"clips where one 3-gram repeats >= 6 times (likely Whisper loop left in the corrected text): "
+      f"{(df.loop_score >= 6).sum()} ({(df.loop_score >= 6).mean():.2%})")
+df.loc[df.loop_score >= 6, ["episode", "segment_id", "loop_score", "text"]].head(3)
+
+##CELL md
+## 2. Generate and cache the embeddings (Task 1, part 1)
+
+We embed the **corrected transcript** (`human_transcript`) of every clip with all encoders (table in §0.6). On a T4 in fp16 the two transformers take a few minutes each; Word2Vec trains in ~2 minutes on CPU. Everything is cached in `/kaggle/working/cache/`, so the later parts (and a re-run of the notebook) load it from disk instead of recomputing.
+
+##CELL code
+t0 = time.time()
+EMB = {k: get_embeddings(k) for k in EMB_KEYS}
+print(f"done in {time.time() - t0:.0f}s")
+for k, v in EMB.items():
+    print(f"{k:10s} shape={v.shape}  mean L2 norm={np.linalg.norm(v, axis=1).mean():.2f}")
+
+##CELL md
+### 2.1 Pooling and geometry of the embedding spaces
+
+A known weakness of raw MLM encoders such as XLM-R is **anisotropy**: all sentence vectors point in nearly the same direction, so the cosine similarity between *unrelated* sentences is already very high. Contrastively trained encoders (E5) spread sentences out. We measure:
+
+* **mean cosine similarity of random clip pairs** (lower = more isotropic, more room to separate classes),
+* **silhouette score** w.r.t. human emotion (7-class) and genre labels on a 5 000-clip sample (cosine distance). Silhouette ranges from −1 to 1; values near 0 mean heavily overlapping classes.
+
+##CELL code
+rng = np.random.RandomState(SEED)
+pairs = rng.randint(0, len(df), size=(20000, 2))
+sample = rng.choice(np.where(df.h7.notna() & df.genre_ep.notna())[0], size=min(5000, int((df.h7.notna() & df.genre_ep.notna()).sum())), replace=False)
+
+def l2n(X):
+    return X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-9)
+
+geo = []
+for k, X in EMB.items():
+    Xn = l2n(X)
+    rand_cos = (Xn[pairs[:, 0]] * Xn[pairs[:, 1]]).sum(1).mean()
+    Xc = l2n(X - X.mean(0))   # centered version removes the common direction
+    geo.append({"embedding": k, "dim": X.shape[1], "mean cos (random pairs)": rand_cos,
+                "mean cos after centering": (Xc[pairs[:, 0]] * Xc[pairs[:, 1]]).sum(1).mean(),
+                "silhouette emotion(7)": silhouette_score(Xc[sample], df.h7.values[sample], metric="cosine"),
+                "silhouette genre": silhouette_score(Xc[sample], df.genre_ep.values[sample], metric="cosine")})
+geo = pd.DataFrame(geo).set_index("embedding").round(3)
+geo.to_csv(RES / "t1_embedding_geometry.csv"); geo
+
+##CELL md
+**How to read this table.** A random-pair cosine close to 1 for `xlmr_mean`/`xlmr_cls` confirms the anisotropy of raw XLM-R; centering fixes part of it. Compare the two silhouette columns: if genre silhouettes are higher than emotion silhouettes for every encoder, that supports **H3** (text embeddings encode *what is talked about* far better than *how it is said*). The pooling comparison (`xlmr_mean` vs `xlmr_cls`) is continued with downstream classifiers in Part 2: the `<s>` token of an MLM is not trained to summarise the sentence, so mean pooling is usually better.
+
+##CELL md
+## 3. Original vs corrected transcript (Task 1, part 2)
+
+### 3.1 Recovering the original Whisper text from the released data
+
+The released CSVs contain only the corrected `human_transcript`; the original `transcript` column is not included. However, Qwen produced its weak label **from the original Whisper transcript** and, for ~95 % of the clips, its `llm_rationale` quotes that transcript verbatim:
+
+`Text evidence: "جبکہ trauma کی ایک specific definition ہے" | Acoustic evidence: ...`
+
+(the annotation pipeline is marked `evidence-validated`, i.e. quotes were checked against the transcript). The human annotators later corrected the same passage to `جبکہ ٹراما کی ایک سپیسیفک ڈیفینیشن ہے`. So each quote is a short **original fragment** (≈ 8 words), and we can find the **corrected fragment** it became:
+
+1. If the quote occurs verbatim in the corrected transcript, that span was **not changed**.
+2. Otherwise we locate the best-matching span with fuzzy character alignment (`rapidfuzz.partial_ratio_alignment`), widened to whole words. Alignments with a score < 60 are discarded as unreliable. This mostly drops corrections that changed the script (Latin → Urdu), which cannot be aligned character by character, so the measured effect is a **lower bound**.
+3. A **pseudo-original** full transcript is built by putting the Whisper fragment back into the corrected text: `corrected[:start] + quote + corrected[end:]`. It differs from the corrected transcript exactly where the annotators corrected the quoted passage.
+
+We then measure (a) how much the text changed, (b) how much the **embeddings** change, at fragment level and full-clip level, and (c) how much the **downstream** emotion results change.
+
+##CELL code
+try:
+    from rapidfuzz import fuzz
+except ImportError:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "rapidfuzz"], check=True)
+    from rapidfuzz import fuzz
+
+def edit_distance(a, b):
+    """Levenshtein distance between two sequences (words or characters)"""
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i]
+        for j, y in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y)))
+        prev = cur
+    return prev[-1]
+
+def ws(t):
+    return re.sub(r"\s+", " ", str(t)).strip()
+
+def align_quote(quote, text):
+    """returns (start, end, score) of the span of `text` that the Whisper quote corresponds to"""
+    i = text.find(quote)
+    if i >= 0:
+        return i, i + len(quote), 100.0
+    a = fuzz.partial_ratio_alignment(quote, text)
+    s, e = a.dest_start, a.dest_end
+    while s > 0 and text[s - 1] != " ":          # widen to whole words
+        s -= 1
+    while e < len(text) and text[e] != " ":
+        e += 1
+    return s, e, a.score
+
+QUOTE_RE = r'Text evidence:\s*"(.*?)"\s*(?:\||$)'
+oc = df[["uid", "episode", "split", "text", "h12", "h7", "q7"]].copy()
+oc["text"] = oc["text"].map(ws)
+oc["quote"] = df["llm_rationale"].fillna("").str.extract(QUOTE_RE)[0].map(lambda x: ws(x) if isinstance(x, str) else None)
+n_all = len(oc)
+oc = oc[oc.quote.fillna("").str.len() > 0].copy()
+t0 = time.time()
+al = [align_quote(q, t) for q, t in zip(oc.quote, oc.text)]
+oc["start"], oc["end"], oc["align_score"] = zip(*al)
+oc["corr_frag"] = [t[s:e].strip() for t, s, e in zip(oc.text, oc.start, oc.end)]
+has_latin = oc.quote.str.contains(r"[A-Za-z]")
+print(f"clips: {n_all:,} | with a Whisper quote: {len(oc):,} ({len(oc) / n_all:.1%}) | alignment took {time.time() - t0:.0f}s")
+print(f"quote verbatim in corrected text: {(oc.align_score == 100).mean():.1%} | "
+      f"unreliable alignment (<60) dropped: {(oc.align_score < 60).sum():,} "
+      f"(of which {(has_latin & (oc.align_score < 60)).sum():,} contain Latin script)")
+oc = oc[oc.align_score >= 60].copy()
+oc["changed"] = oc.quote != oc.corr_frag
+ow = [urdu_tokenize(t) for t in oc.quote]; cw = [urdu_tokenize(t) for t in oc.corr_frag]
+oc["frag_wer"] = [edit_distance(o, c) / max(len(c), 1) for o, c in zip(ow, cw)]
+oc["frag_cer"] = [edit_distance(o, c) / max(len(c), 1) for o, c in zip(oc.quote, oc.corr_frag)]
+oc["pseudo_original"] = [t[:s] + q + t[e:] for t, s, e, q in zip(oc.text, oc.start, oc.end, oc.quote)]
+ch = oc[oc.changed]
+print(f"\nreliably aligned fragments: {len(oc):,} | changed by the annotators: {len(ch):,} ({oc.changed.mean():.1%})")
+print(f"changed fragments: mean WER {ch.frag_wer.mean():.3f}, median WER {ch.frag_wer.median():.3f}, mean CER {ch.frag_cer.mean():.3f}")
+print("share of corrected fragments by genre:\n", oc.merge(df[["uid", "genre_ep"]], on="uid").groupby("genre_ep").changed.mean().round(3).sort_values().to_string())
+display(ch.sort_values("frag_wer", ascending=False)[["uid", "frag_wer", "quote", "corr_frag"]].head(6))
+
+##CELL md
+### 3.2 How much do the corrections move the embeddings?
+
+For every **changed** fragment we embed the original Whisper fragment and its corrected counterpart with all encoders and compute their cosine similarity. As a scale for "how far is far" we also report the cosine between the corrected fragment and the fragment of a **different clip of the same episode** (same speakers and topic, different content). At clip level we compare the full corrected transcript with the pseudo-original transcript of the same clip.
+
+##CELL code
+ch = oc[oc.changed].reset_index(drop=True)
+frag_orig = ch[["uid"]].assign(text=ch.quote)
+frag_corr = ch[["uid"]].assign(text=ch.corr_frag)
+full_orig = ch[["uid"]].assign(text=ch.pseudo_original)
+E_fo = {k: get_embeddings(k, frame=frag_orig, tag="frag_original") for k in EMB_KEYS}
+E_fc = {k: get_embeddings(k, frame=frag_corr, tag="frag_corrected") for k in EMB_KEYS}
+E_po = {k: get_embeddings(k, frame=full_orig, tag="pseudo_original") for k in EMB_KEYS}
+pos = df.reset_index().set_index("uid").loc[ch.uid, "index"].values      # rows of these clips in df
+
+# a different clip of the same episode (shift by one inside each episode)
+nxt = ch.index.to_series().groupby(ch.episode).transform(lambda s: np.roll(s.values, 1)).values
+valid = ch.groupby("episode").uid.transform("size").values > 1
+
+rows = []
+for k in EMB_KEYS:
+    A, B = l2n(E_fo[k]), l2n(E_fc[k])
+    nz = (np.linalg.norm(E_fo[k], axis=1) > 0) & (np.linalg.norm(E_fc[k], axis=1) > 0)  # w2v: fragments with no known word
+    cos_frag = (A * B).sum(1)
+    ch[f"cos_frag_{k}"] = np.where(nz, cos_frag, np.nan)
+    ch[f"cos_full_{k}"] = (l2n(E_po[k]) * l2n(EMB[k][pos])).sum(1)
+    rows.append({"encoder": k,
+                 "fragment: cos(original, corrected)": np.nanmean(ch[f"cos_frag_{k}"]),
+                 "fragment: cos(other clip, same episode)": (B[valid] * B[nxt[valid]]).sum(1).mean(),
+                 "full clip: cos(pseudo-original, corrected)": ch[f"cos_full_{k}"].mean(),
+                 "full clip: 5th percentile": ch[f"cos_full_{k}"].quantile(0.05),
+                 "Spearman(fragment cos, WER)": ch[[f"cos_frag_{k}", "frag_wer"]].corr("spearman").iloc[0, 1]})
+shift = pd.DataFrame(rows).set_index("encoder").round(4)
+shift.to_csv(RES / "t1_original_vs_corrected_shift.csv"); display(shift)
+
+fig, axes = plt.subplots(1, len(EMB_KEYS), figsize=(5 * len(EMB_KEYS), 3.8), sharey=True)
+for ax, k in zip(axes, EMB_KEYS):
+    ax.scatter(ch.frag_wer.clip(0, 2), ch[f"cos_frag_{k}"], s=3, alpha=0.25)
+    ax.set_xlabel("fragment WER (original vs corrected)"); ax.set_title(k)
+axes[0].set_ylabel("cosine(original fragment, corrected fragment)")
+plt.tight_layout(); savefig("t1_cos_vs_wer"); plt.show()
+
+##CELL md
+### 3.3 How much do the corrections change the downstream results?
+
+We build two versions of the full dataset: **corrected** (the released transcripts) and **pseudo-original** (every changed clip gets its Whisper fragment back; unchanged clips are identical). For each encoder we then train the logistic-regression baseline and our MLP (3 seeds), on Qwen labels and on human labels, and evaluate on the human labels of the test episodes:
+
+* **train corrected → test corrected** (what we use in the rest of the project),
+* **train pseudo-original → test pseudo-original** (what we would have obtained without the Phase 1 corrections),
+* **prediction flips**: the model trained on corrected text predicts each test clip from both versions; how often does the decision change?
+
+Qwen-trained models are scored in the 7-class space, human-trained (12-class) models in the 12-class space.
+
+##CELL code
+EMB_ORIG = {}
+for k in EMB_KEYS:                     # pseudo-original version of the whole dataset
+    Xo = EMB[k].copy()
+    Xo[pos] = E_po[k]
+    EMB_ORIG[k] = Xo
+TR_ = (df.split == "train").values; VA_ = (df.split == "val").values
+TE_LAB = (df.split == "test").values & df.h12.notna().values
+changed_test = np.isin(df.uid.values[TE_LAB], ch.uid.values)
+print(f"test clips with a human label: {TE_LAB.sum():,}, of which changed by the corrections: {changed_test.sum():,}")
+
+results = []
+for k in EMB_KEYS:
+    for target, classes, truth_col in [("q7", EMO7, "h7"), ("h12", EMO12, "h12")]:
+        ci = {c: i for i, c in enumerate(classes)}; classes = np.array(classes)
+        m_tr = TR_ & df[target].notna().values; m_va = VA_ & df[target].notna().values
+        ytr = df.loc[m_tr, target].map(ci).values; yva = df.loc[m_va, target].map(ci).values
+        truth = df.loc[TE_LAB, truth_col].values
+        for version, X in [("corrected", EMB[k]), ("original", EMB_ORIG[k])]:
+            sc = fit_scaler(X[m_tr])
+            for model_name in ["LogReg", "MLP"]:
+                for i, seed in enumerate(SEEDS):
+                    if model_name == "LogReg":
+                        if i == 0:   # deterministic convex problem: identical for every seed
+                            clf = fit_logreg(sc(X[m_tr]), ytr, seed=seed)
+                        predict = lambda Z: clf.predict(Z)
+                    else:
+                        net = train_mlp(sc(X[m_tr]), ytr, sc(X[m_va]), yva, len(classes), seed=seed)
+                        predict = lambda Z: mlp_proba(net, Z).argmax(1)
+                    p_same = classes[predict(sc(X[TE_LAB]))]
+                    rec = {"encoder": k, "model": model_name, "trained_on": target, "train_text": version, "seed": seed,
+                           "F1": macro_f1(truth, p_same, list(classes)), "UAR": uar(truth, p_same, list(classes)),
+                           "F1 (changed clips only)": macro_f1(truth[changed_test], p_same[changed_test], list(classes))}
+                    if version == "corrected":   # same model, test inputs from the pseudo-original text
+                        p_orig = classes[predict(sc(EMB_ORIG[k][TE_LAB]))]
+                        rec["flips (all test)"] = (p_same != p_orig).mean()
+                        rec["flips (changed clips)"] = (p_same != p_orig)[changed_test].mean()
+                        rec["F1 tested on original"] = macro_f1(truth, p_orig, list(classes))
+                    results.append(rec)
+    print(f"{k} done")
+
+R1 = pd.DataFrame(results)
+R1.to_csv(RES / "t1_downstream_original_vs_corrected_raw.csv", index=False)
+t = (R1.groupby(["encoder", "model", "trained_on", "train_text"])[["F1", "UAR", "F1 (changed clips only)"]]
+       .agg(mean_std).unstack("train_text"))
+t.columns = [f"{m} | train+test {v}" for m, v in t.columns]
+t = t.unstack("trained_on")
+t.columns = [f"{'Qwen-trained' if tr == 'q7' else 'Human-trained'} | {c}" for c, tr in t.columns]
+t = t[sorted(t.columns, key=lambda c: (not c.startswith("Qwen"), c))]
+t.to_csv(RES / "t1_downstream_original_vs_corrected.csv"); display(t)
+flips = (R1[R1.train_text == "corrected"].groupby(["encoder", "model", "trained_on"])
+           [["flips (all test)", "flips (changed clips)", "F1", "F1 tested on original"]].agg(mean_std).unstack("trained_on"))
+display(flips)
+
+##CELL md
+**Reading the result.** In the first table compare *train+test corrected* with *train+test original* inside the Qwen-trained and the Human-trained columns: the difference is the effect of the Phase 1 transcript corrections on the downstream result. The *changed clips only* columns zoom in on the clips that were actually edited. The second table shows how often a fixed model changes its decision when it sees the original instead of the corrected text.
+
+Limitations (state them in the report): only the Qwen-quoted span of each clip (≈ 8 of ≈ 75 words) can be restored, and script-switch corrections cannot be aligned, so the real original transcripts differ *more* from the corrected ones than our pseudo-originals do, and these effects are **lower bounds**.
+
+> 📝 **Your observations (fill in after running):** mean fragment cosine original-vs-corrected per encoder = …, compared with the same-episode baseline …. Which encoder is most sensitive (lowest cosine, strongest correlation with WER)? Word2Vec is expected to react most, because misspelled names and Latin-script words are out of vocabulary and simply dropped. Is the F1 difference larger than the seed standard deviation?
+
+##CELL md
+## 4. Visualization with autoencoders (Task 1, part 3)
+
+We train a small **autoencoder** per embedding: `d → 256 → 64 → 2 → 64 → 256 → d` with GELU activations, MSE reconstruction loss, AdamW, on the **training** clips only (inputs standardized). The 2-D bottleneck is used as the visualization. Unlike t-SNE, the autoencoder is a parametric map, so held-out episodes are embedded with the same function.
+
+Plots: (a) colored by human emotion (7-class space, neutral drawn in light grey so the rarer emotions are visible), (b) colored by genre (top 8 genres). We also report the silhouette score of the 2-D codes.
+
+##CELL code
+class AutoEncoder(nn.Module):
+    def __init__(self, d, z=2):
+        super().__init__()
+        self.enc = nn.Sequential(nn.Linear(d, 256), nn.GELU(), nn.Linear(256, 64), nn.GELU(), nn.Linear(64, z))
+        self.dec = nn.Sequential(nn.Linear(z, 64), nn.GELU(), nn.Linear(64, 256), nn.GELU(), nn.Linear(256, d))
+
+    def forward(self, x):
+        z = self.enc(x)
+        return z, self.dec(z)
+
+def train_autoencoder(X, seed=SEED, epochs=30, bs=512):
+    set_seed(seed)
+    ae = AutoEncoder(X.shape[1]).to(DEVICE)
+    opt = torch.optim.AdamW(ae.parameters(), lr=1e-3, weight_decay=1e-5)
+    Xt = torch.tensor(X).to(DEVICE)
+    for ep in range(epochs):
+        perm = torch.randperm(len(Xt), generator=torch.Generator().manual_seed(seed + ep))
+        tot = 0
+        for i in range(0, len(perm), bs):
+            b = Xt[perm[i:i + bs].to(DEVICE)]
+            _, rec = ae(b); loss = F.mse_loss(rec, b)
+            opt.zero_grad(); loss.backward(); opt.step(); tot += loss.item() * len(b)
+    ae.eval(); ae.final_loss = tot / len(Xt)
+    return ae
+
+tr = (df.split == "train").values
+Z, ae_rows = {}, []
+for k in EMB_KEYS:
+    sc = fit_scaler(EMB[k][tr])
+    ae = train_autoencoder(sc(EMB[k][tr]))
+    with torch.no_grad():
+        Z[k] = ae.enc(torch.tensor(sc(EMB[k])).to(DEVICE)).cpu().numpy()
+    ae_rows.append({"embedding": k, "train reconstruction MSE": ae.final_loss,
+                    "silhouette emotion(7) in 2-D": silhouette_score(Z[k][sample], df.h7.values[sample]),
+                    "silhouette genre in 2-D": silhouette_score(Z[k][sample], df.genre_ep.values[sample])})
+ae_tab = pd.DataFrame(ae_rows).set_index("embedding").round(3)
+ae_tab.to_csv(RES / "t1_autoencoder.csv"); ae_tab
+
+##CELL code
+EMO_COLORS = {"neutral": "#d0d0d0", "anger": "#d62728", "happy": "#2ca02c", "sad": "#1f77b4",
+              "fear": "#9467bd", "surprise": "#ff7f0e", "disgust": "#8c564b"}
+top_genres = df.groupby("episode")["genre_ep"].first().value_counts().index[:8].tolist()
+GEN_COLORS = dict(zip(top_genres, sns.color_palette("tab10", 8)))
+plot_idx = np.random.RandomState(SEED).choice(len(df), size=min(15000, len(df)), replace=False)
+
+fig, axes = plt.subplots(2, len(EMB_KEYS), figsize=(5.2 * len(EMB_KEYS), 10))
+for j, k in enumerate(EMB_KEYS):
+    z = Z[k][plot_idx]; sub = df.iloc[plot_idx]
+    ax = axes[0, j]
+    for emo in EMO7:   # neutral first, so emotions are drawn on top
+        m = (sub.h7 == emo).values
+        ax.scatter(z[m, 0], z[m, 1], s=3 if emo == "neutral" else 6, c=EMO_COLORS[emo], label=emo,
+                   alpha=0.35 if emo == "neutral" else 0.8)
+    ax.set_title(f"{k} — human emotion (7)"); ax.set_xticks([]); ax.set_yticks([])
+    ax = axes[1, j]
+    for gname in top_genres:
+        m = (sub.genre_ep == gname).values
+        ax.scatter(z[m, 0], z[m, 1], s=4, color=GEN_COLORS[gname], label=gname, alpha=0.6)
+    ax.set_title(f"{k} — genre"); ax.set_xticks([]); ax.set_yticks([])
+axes[0, -1].legend(markerscale=3, bbox_to_anchor=(1.02, 1), loc="upper left")
+axes[1, -1].legend(markerscale=3, bbox_to_anchor=(1.02, 1), loc="upper left")
+plt.tight_layout(); savefig("t1_autoencoder_maps"); plt.show()
+
+##CELL md
+Because ~60 % of the human labels are *neutral*, the emotion panels are dominated by grey. To see whether the **non-neutral** emotions occupy different regions, we draw one density panel per emotion for the best-separating encoder (highest 2-D emotion silhouette).
+
+##CELL code
+best_vis = ae_tab["silhouette emotion(7) in 2-D"].idxmax()
+z = Z[best_vis]
+fig, axes = plt.subplots(1, len(EMO7), figsize=(3.2 * len(EMO7), 3.2), sharex=True, sharey=True)
+for ax, emo in zip(axes, EMO7):
+    m = (df.h7 == emo).values
+    ax.hexbin(z[:, 0], z[:, 1], gridsize=35, cmap="Greys", bins="log", alpha=0.25)
+    ax.scatter(z[m, 0], z[m, 1], s=2, c=EMO_COLORS[emo] if emo != "neutral" else "k", alpha=0.25)
+    ax.set_title(f"{emo} (n={m.sum():,})"); ax.set_xticks([]); ax.set_yticks([])
+plt.suptitle(f"Autoencoder map of {best_vis}: where does each human emotion fall?", y=1.04)
+savefig("t1_autoencoder_per_emotion"); plt.show()
+
+##CELL md
+## 5. Task 1 — Summary and discussion
+
+**What we did.** Four embedding variants from three encoders (XLM-R with mean and `<s>` pooling, multilingual-E5 with mean pooling, our own Word2Vec), computed in fp16 and cached; original Whisper fragments recovered from Qwen's quoted evidence and compared with the corrected transcripts at the text, embedding and prediction level; autoencoder maps coloured by emotion and genre.
+
+**What to look for in the outputs (and write in the report):**
+* **Separation by genre vs by emotion.** In the autoencoder maps, genres (especially *Religious*, *Health*, *Sports*, *Showbiz*) typically form visible regions, because vocabulary is topic-specific. Emotions overlap almost completely: the same words can be said angrily or calmly, and the 24-second clips often mix emotions. The silhouette numbers quantify this.
+* **Which emotions overlap.** Negative emotions (anger / disgust / contempt / sarcastic, all mapped near *disgust* and *anger*) share a region of argumentative political talk; *sad* and *sympathetic* share vocabulary about suffering; *happy*, *excited* and *hopeful* overlap with each other.
+* **Encoders.** E5 is expected to be more isotropic and to give the best class separation; raw XLM-R needs centering; Word2Vec is surprisingly competitive for genre (topic words) but weak for emotion.
+* **Corrections.** If the original-vs-corrected cosine is far above the same-episode baseline and the downstream F1 barely changes, the corrections hardly move a clip in embedding space, which supports **H2**.
+
+> 📝 **Your observations (fill in after running):** …
+
+The cached embeddings are in `/kaggle/working/cache/`; the following parts load them from there.
+
+##CELL code
+print("Files written:")
+for p in sorted(list(CACHE.glob("*")) + list(RES.glob("t1_*")) + list(FIG.glob("t1_*"))):
+    print(f"  {p}  ({p.stat().st_size / 1e6:.1f} MB)")

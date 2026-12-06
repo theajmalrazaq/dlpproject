@@ -1,0 +1,9 @@
+embedding,model,Trained on Qwen labels,clip F1,clip UAR,episode F1 (vote),episode F1 (mean prob),episode UAR (vote),episode UAR (mean prob),episode accuracy (mean prob)
+xlmr_mean,LogReg,n/a (no Qwen genre labels released),0.366 ± 0.006,0.406 ± 0.005,0.586 ± 0.036,0.586 ± 0.036,0.612 ± 0.035,0.610 ± 0.035,0.720 ± 0.010
+xlmr_mean,MLP,n/a (no Qwen genre labels released),0.391 ± 0.020,0.419 ± 0.025,0.565 ± 0.051,0.586 ± 0.032,0.597 ± 0.046,0.606 ± 0.035,0.727 ± 0.013
+xlmr_cls,LogReg,n/a (no Qwen genre labels released),0.374 ± 0.005,0.424 ± 0.008,0.606 ± 0.018,0.620 ± 0.012,0.642 ± 0.023,0.659 ± 0.018,0.731 ± 0.004
+xlmr_cls,MLP,n/a (no Qwen genre labels released),0.387 ± 0.012,0.412 ± 0.016,0.560 ± 0.031,0.559 ± 0.045,0.584 ± 0.032,0.578 ± 0.043,0.734 ± 0.002
+e5,LogReg,n/a (no Qwen genre labels released),0.397 ± 0.003,0.431 ± 0.003,0.606 ± 0.022,0.611 ± 0.013,0.628 ± 0.032,0.633 ± 0.021,0.725 ± 0.008
+e5,MLP,n/a (no Qwen genre labels released),0.415 ± 0.012,0.445 ± 0.015,0.612 ± 0.041,0.631 ± 0.017,0.612 ± 0.046,0.622 ± 0.032,0.736 ± 0.011
+w2v,LogReg,n/a (no Qwen genre labels released),0.373 ± 0.005,0.445 ± 0.004,0.631 ± 0.022,0.663 ± 0.010,0.684 ± 0.028,0.715 ± 0.016,0.721 ± 0.003
+w2v,MLP,n/a (no Qwen genre labels released),0.390 ± 0.008,0.415 ± 0.008,0.522 ± 0.041,0.528 ± 0.038,0.539 ± 0.034,0.539 ± 0.035,0.721 ± 0.003

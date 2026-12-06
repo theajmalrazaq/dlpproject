@@ -1,0 +1,13 @@
+genre,episodes,non-neutral share human,non-neutral share Qwen,difference,Wilcoxon p (paired),Spearman ρ of time curves
+Politics,124,0.3798,0.083,0.2968,0.0,0.6305
+Business,40,0.4192,0.0655,0.3537,0.0,0.6636
+Social Cultural Issues,29,0.4805,0.1288,0.3517,0.0,0.1352
+Showbiz,25,0.4982,0.1349,0.3632,0.0,0.3622
+Religious,15,0.3013,0.128,0.1733,0.0012,0.7915
+Health,9,0.3817,0.0662,0.3155,0.0039,0.5583
+Crime,9,0.4589,0.1317,0.3273,0.0039,0.3437
+Sports,4,0.3464,0.1026,0.2438,,0.411
+Information Technology,3,0.4971,0.0479,0.4491,,0.0
+Music,2,0.4555,0.1058,0.3497,,0.4547
+Education,2,0.6208,0.0559,0.5648,,0.2909
+Traveling,1,0.427,0.0377,0.3894,,0.149

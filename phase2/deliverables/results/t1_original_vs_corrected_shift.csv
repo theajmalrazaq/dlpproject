@@ -1,0 +1,5 @@
+encoder,"fragment: cos(original, corrected)","fragment: cos(other clip, same episode)","full clip: cos(pseudo-original, corrected)",full clip: 5th percentile,"Spearman(fragment cos, WER)"
+xlmr_mean,0.9989,0.9957,0.9999,0.9998,-0.63
+xlmr_cls,0.9994,0.9988,1.0,0.9999,-0.2329
+e5,0.973,0.8489,0.9961,0.9861,-0.6347
+w2v,0.9457,0.6448,0.9581,0.988,-0.8266

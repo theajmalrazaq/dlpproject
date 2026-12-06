@@ -1,0 +1,316 @@
+##CELL md
+# Part 4 — Task 4: Emotion Trends over Time
+
+**Questions.**
+1. How does the emotional content of a podcast evolve from the first to the last minute, and does this differ between genres?
+2. Which emotion tends to follow which (emotion-transition matrices per genre)?
+3. Do at least two genres differ significantly in their trends (permutation tests)?
+4. Where do the trends computed from **Qwen labels** and from **human labels** disagree?
+
+**Hypothesis.** Podcasts start neutral (introductions) and become more emotional as the conversation deepens; genres with conflict (Politics, Crime) carry more anger/contempt, Religious and Health more sympathy/hope. Qwen-based trends will be much flatter (almost all neutral) and will underestimate emotional share in every genre.
+
+**Method.**
+* Each clip is placed on the timeline with `start_s` (minutes from the episode start) and assigned to a **5-minute bin**.
+* For each episode and bin we compute the **share of each emotion**. Genre curves are the **mean over episodes**, with a **95 % confidence interval across episodes** (t-interval; episodes, not clips, are the independent units).
+* Everything is computed three times: from **Qwen labels** (7 classes), from **human labels mapped to the same 7 classes** (for a like-for-like comparison) and from **human labels with all 12 classes**.
+* No model predictions are used here: these are the labels themselves (all episodes).
+
+##CELL code
+from scipy import stats
+
+BIN = 5
+MAX_BINS = 18          # plot up to 90 minutes
+df["bin"] = (df["minute"] // BIN).astype(int)
+EP_GENRE = df.groupby("episode")["genre_ep"].first()
+GENRE_LIST = EP_GENRE.value_counts().index.tolist()          # genres that occur, most frequent first
+print("episodes per genre:", EP_GENRE.value_counts().to_dict())
+print("episodes per 5-min bin (all genres):", df.groupby("bin").episode.nunique().head(MAX_BINS + 2).to_dict())
+
+SOURCES = {"Qwen (7)": ("q7", EMO7), "Human (7)": ("h7", EMO7), "Human (12)": ("h12", EMO12)}
+EMO_COL = {"neutral": "#7f7f7f", "anger": "#d62728", "happy": "#2ca02c", "sad": "#1f77b4", "fear": "#9467bd",
+           "surprise": "#ff7f0e", "disgust": "#8c564b", "contempt": "#e377c2", "sarcastic": "#bcbd22",
+           "excited": "#17becf", "sympathetic": "#aec7e8", "hopeful": "#98df8a"}
+
+def episode_bin_shares(col, labels):
+    """DataFrame indexed by (episode, bin) with the share of each emotion among the labeled clips of that bin"""
+    d = df.dropna(subset=[col])
+    sh = (d.groupby(["episode", "bin"])[col].value_counts(normalize=True).unstack(fill_value=0)
+            .reindex(columns=labels, fill_value=0))
+    return sh
+
+SHARES = {name: episode_bin_shares(col, labs) for name, (col, labs) in SOURCES.items()}
+
+def genre_curves(shares, genre, emo, max_bins=MAX_BINS):
+    """mean, 95% CI low/high and n episodes per bin for one genre and emotion"""
+    s = shares[emo]
+    s = s[s.index.get_level_values(0).map(EP_GENRE) == genre]
+    g = s.groupby(level=1)
+    mean, sd, n = g.mean(), g.std(ddof=1), g.size()
+    half = stats.t.ppf(0.975, np.maximum(n - 1, 1)) * sd / np.sqrt(n)
+    half[n < 2] = np.nan
+    out = pd.DataFrame({"mean": mean, "lo": mean - half, "hi": mean + half, "n": n})
+    return out[out.index < max_bins]
+
+##CELL md
+## 1. Emotional intensity over time: share of non-neutral clips
+
+Because neutral dominates, we first look at a single summary curve: the share of clips **not** labeled neutral, per genre, from Qwen labels and from human labels on the same axes. The gap between the two curves is the part of the emotional content that Qwen does not see.
+
+##CELL code
+ncols = 4; nrows = math.ceil(len(GENRE_LIST) / ncols)
+fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 3.3 * nrows), sharex=True, sharey=True)
+for ax, gname in zip(axes.flat, GENRE_LIST):
+    for name, color in [("Qwen (7)", "#DD8452"), ("Human (7)", "#4C72B0")]:
+        sh = SHARES[name].copy(); sh["emotional"] = 1 - sh["neutral"]
+        c = genre_curves(sh, gname, "emotional")
+        x = c.index * BIN + BIN / 2
+        ax.plot(x, c["mean"], marker="o", ms=3, color=color, label=name)
+        ax.fill_between(x, c["lo"], c["hi"], color=color, alpha=0.2)
+    n_ep = (EP_GENRE == gname).sum()
+    ax.set_title(f"{gname} ({n_ep} ep.)"); ax.set_ylim(0, 1)
+for ax in axes.flat[len(GENRE_LIST):]:
+    ax.axis("off")
+axes.flat[0].legend(); fig.supxlabel("minute of the episode"); fig.supylabel("share of non-neutral clips")
+plt.tight_layout(); savefig("t4_emotional_share_qwen_vs_human"); plt.show()
+
+##CELL md
+## 2. Per-emotion trends for every genre
+
+One grid per label source. Each panel is a genre; each line is the share of one emotion per 5-minute bin with its 95 % CI across episodes (no band where a bin has fewer than 2 episodes; genres with a single episode have no CI at all). Neutral is left out of these plots so the other emotions are readable (it is the complement shown in §1).
+
+##CELL code
+def trend_grid(source, fname):
+    shares = SHARES[source]; labels = [e for e in SOURCES[source][1] if e != "neutral"]
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 3.3 * nrows), sharex=True)
+    for ax, gname in zip(axes.flat, GENRE_LIST):
+        for emo in labels:
+            c = genre_curves(shares, gname, emo)
+            x = c.index * BIN + BIN / 2
+            ax.plot(x, c["mean"], color=EMO_COL[emo], lw=1.4, label=emo)
+            ax.fill_between(x, c["lo"].clip(lower=0), c["hi"], color=EMO_COL[emo], alpha=0.12)
+        ax.set_title(f"{gname} ({(EP_GENRE == gname).sum()} ep.)")
+    for ax in axes.flat[len(GENRE_LIST):]:
+        ax.axis("off")
+    axes.flat[0].legend(fontsize=7, ncol=2)
+    fig.suptitle(f"Emotion share per 5-minute bin — {source} labels (mean ± 95% CI across episodes)", y=1.01)
+    fig.supxlabel("minute of the episode"); fig.supylabel("share of clips")
+    plt.tight_layout(); savefig(fname); plt.show()
+
+trend_grid("Qwen (7)", "t4_trends_qwen7")
+
+##CELL code
+trend_grid("Human (7)", "t4_trends_human7")
+
+##CELL code
+trend_grid("Human (12)", "t4_trends_human12")
+
+##CELL md
+### 2.1 Numerical summary: average emotion mix per genre
+
+The time-averaged share of each emotion per genre (mean over episodes), for both label sources in the 7-class space, plus the human − Qwen difference.
+
+##CELL code
+def genre_mix(source):
+    sh = SHARES[source].groupby(level=0).mean()            # per-episode average over bins
+    return sh.groupby(sh.index.map(EP_GENRE)).mean()
+
+mix_h, mix_q = genre_mix("Human (7)"), genre_mix("Qwen (7)")
+mix12 = genre_mix("Human (12)")
+mix12.round(3).to_csv(RES / "t4_genre_mix_human12.csv")
+fig, axes = plt.subplots(1, 3, figsize=(22, 6))
+for ax, M, t, cmap, center in [(axes[0], mix_h, "Human (7)", "Blues", None), (axes[1], mix_q, "Qwen (7)", "Oranges", None),
+                               (axes[2], mix_h - mix_q, "Human − Qwen", "RdBu_r", 0)]:
+    sns.heatmap(M.reindex(GENRE_LIST), annot=True, fmt=".2f", cmap=cmap, center=center, ax=ax, cbar=False, annot_kws={"size": 8})
+    ax.set_title(t)
+plt.tight_layout(); savefig("t4_genre_mix"); plt.show()
+
+##CELL md
+## 3. Emotion-transition matrices per genre
+
+For consecutive clips of the same episode (ordered by `start_s`), we count how often emotion A is followed by emotion B and normalize each row: **P(next = B | current = A)**. To judge whether emotions are "sticky", we compare the diagonal with the overall share of B in that genre: a **lift** > 1 means emotion A is more likely to persist than chance.
+
+##CELL code
+def transitions(col, labels, genre=None):
+    d = df.dropna(subset=[col])
+    if genre is not None:
+        d = d[d.genre_ep == genre]
+    d = d.sort_values(["episode", "start_s"])
+    cur, nxt = d[col].values[:-1], d[col].values[1:]
+    same_ep = d.episode.values[:-1] == d.episode.values[1:]
+    M = pd.crosstab(pd.Categorical(cur[same_ep], labels), pd.Categorical(nxt[same_ep], labels), dropna=False)
+    return M
+
+main_genres = [g for g in GENRE_LIST if (EP_GENRE == g).sum() >= 5][:8]
+for source in ["Human (7)", "Qwen (7)"]:
+    col, labs = SOURCES[source]
+    fig, axes = plt.subplots(2, 4, figsize=(22, 10))
+    for ax, gname in zip(axes.flat, main_genres):
+        M = transitions(col, labs, gname)
+        P = M.div(M.sum(1).replace(0, np.nan), axis=0)
+        sns.heatmap(P, annot=True, fmt=".2f", cmap="viridis", vmin=0, vmax=1, cbar=False, ax=ax, annot_kws={"size": 7})
+        ax.set_title(f"{gname} — {source}"); ax.set_xlabel("next"); ax.set_ylabel("current")
+    for ax in axes.flat[len(main_genres):]:
+        ax.axis("off")
+    plt.tight_layout(); savefig(f"t4_transitions_{source.split()[0].lower()}"); plt.show()
+
+rows = []
+for gname in GENRE_LIST:
+    for source in ["Human (7)", "Qwen (7)", "Human (12)"]:
+        col, labs = SOURCES[source]
+        M = transitions(col, labs, gname)
+        if M.values.sum() == 0:
+            continue
+        P = M.div(M.sum(1).replace(0, np.nan), axis=0)
+        base = M.sum(0) / M.values.sum()
+        M.to_csv(RES / f"t4_transition_counts_{source.replace(' ', '').replace('(', '_').replace(')', '')}_{gname.replace(' ', '_')}.csv")
+        for e in labs:
+            if M.loc[e].sum() >= 10:
+                rows.append({"genre": gname, "source": source, "emotion": e, "n": int(M.loc[e].sum()),
+                             "P(stay)": P.loc[e, e], "base rate": base[e], "lift": P.loc[e, e] / max(base[e], 1e-9)})
+persist = pd.DataFrame(rows)
+persist.to_csv(RES / "t4_persistence.csv", index=False)
+print("Emotion persistence (self-transition lift), human 12-class labels, emotions with >= 10 transitions:")
+persist[persist.source == "Human (12)"].pivot(index="genre", columns="emotion", values="lift").round(2).reindex(GENRE_LIST)
+
+##CELL code
+M12 = transitions("h12", EMO12)
+P12 = M12.div(M12.sum(1), axis=0)
+plt.figure(figsize=(11, 9))
+sns.heatmap(P12, annot=True, fmt=".2f", cmap="viridis", cbar=False, annot_kws={"size": 8})
+plt.title("All genres — human labels (12 classes): P(next | current)"); plt.xlabel("next clip"); plt.ylabel("current clip")
+savefig("t4_transitions_human12_all"); plt.show()
+
+##CELL md
+## 4. Do genres differ in their trends? Permutation tests
+
+Each episode is represented by its **trend matrix**: the share of each emotion (7-class space) in each of the first 12 five-minute bins (60 min; missing bins are NaN for shorter episodes). For two genres A and B the test statistic is
+
+$$T(A,B) = \sum_{\text{bin } b}\sum_{\text{emotion } e} \big(\bar{s}_A(b,e) - \bar{s}_B(b,e)\big)^2,$$
+
+the squared distance between the two mean trend curves. Under the null hypothesis "genre does not matter", genre labels are exchangeable between episodes, so we **permute the genre labels of the episodes** (5 000 times) and compute the p-value as the share of permutations with T at least as large as observed (with the +1 correction). Two variants:
+
+* **level + shape**: the raw curves; detects any difference (more anger overall *or* a different evolution).
+* **shape only**: each episode's curve is centered on its own time-average per emotion first, so only the *evolution over time* is compared, which is the stricter reading of "trend".
+
+We run an **omnibus test** over all genres (statistic: episode-weighted between-genre sum of squares) and **pairwise tests** among genres with ≥ 5 episodes, with Benjamini–Hochberg correction for the multiple comparisons. Everything is done for Qwen and for human labels.
+
+##CELL code
+N_BINS_TEST, N_PERM = 12, 5000
+def trend_tensor(source):
+    col, labs = SOURCES["Human (7)" if source == "Human (7)" else "Qwen (7)"]
+    sh = SHARES[source]
+    eps = sorted(set(sh.index.get_level_values(0)) & set(EP_GENRE.dropna().index))
+    T = np.full((len(eps), N_BINS_TEST, len(EMO7)), np.nan)
+    pos = {e: i for i, e in enumerate(eps)}
+    for (ep, b), v in sh.iterrows():
+        if ep in pos and b < N_BINS_TEST:
+            T[pos[ep], b] = v[EMO7].values
+    keep = ~np.isnan(T).all(axis=(1, 2))
+    return T[keep], np.array(eps)[keep]
+
+def center(T):
+    return T - np.nanmean(T, axis=1, keepdims=True)
+
+def pair_stat(T, lab, a, b):
+    ma, mb = np.nanmean(T[lab == a], 0), np.nanmean(T[lab == b], 0)
+    return np.nansum((ma - mb) ** 2)
+
+def omni_stat(T, lab, gs):
+    grand = np.nanmean(T, 0)
+    return sum((lab == g).sum() * np.nansum((np.nanmean(T[lab == g], 0) - grand) ** 2) for g in gs)
+
+def perm_test(stat_fn, T, lab, n_perm=N_PERM, seed=SEED):
+    rng = np.random.RandomState(seed)
+    obs = stat_fn(T, lab)
+    null = np.array([stat_fn(T, rng.permutation(lab)) for _ in range(n_perm)])
+    return obs, (1 + (null >= obs).sum()) / (n_perm + 1)
+
+def bh(p):
+    p = np.asarray(p); n = len(p); o = np.argsort(p)
+    q = np.empty(n); q[o] = np.minimum.accumulate((p[o] * n / np.arange(1, n + 1))[::-1])[::-1]
+    return np.minimum(q, 1)
+
+import warnings as _w
+_w.filterwarnings("ignore", category=RuntimeWarning)
+test_genres = [g for g in GENRE_LIST if (EP_GENRE == g).sum() >= 5]
+omni, pairs = [], []
+t0 = time.time()
+for source in ["Human (7)", "Qwen (7)"]:
+    T_all, eps = trend_tensor(source)
+    lab_all = EP_GENRE.loc[eps].values
+    sel = np.isin(lab_all, test_genres)
+    T, lab = T_all[sel], lab_all[sel]
+    for variant, TT in [("level + shape", T), ("shape only", center(T))]:
+        obs, p = perm_test(lambda X, l: omni_stat(X, l, test_genres), TT, lab, n_perm=2000)
+        omni.append({"source": source, "variant": variant, "statistic": obs, "p-value": p, "genres": len(test_genres), "episodes": len(lab)})
+        for i, a in enumerate(test_genres):
+            for b in test_genres[i + 1:]:
+                m = np.isin(lab, [a, b])
+                obs, p = perm_test(lambda X, l: pair_stat(X, l, a, b), TT[m], lab[m])
+                pairs.append({"source": source, "variant": variant, "genre A": a, "genre B": b, "statistic": obs, "p": p})
+print(f"permutation tests done in {time.time() - t0:.0f}s")
+OM = pd.DataFrame(omni); PA = pd.DataFrame(pairs)
+PA["q (BH)"] = PA.groupby(["source", "variant"]).p.transform(bh)
+OM.to_csv(RES / "t4_permutation_omnibus.csv", index=False); PA.to_csv(RES / "t4_permutation_pairwise.csv", index=False)
+display(OM.round(4))
+
+##CELL code
+for (source, variant), g in PA.groupby(["source", "variant"]):
+    sig = g[g["q (BH)"] < 0.05]
+    print(f"{source:10s} | {variant:13s}: {len(sig)} of {len(g)} genre pairs differ significantly (BH q < 0.05)")
+piv = PA.pivot_table(index=["genre A", "genre B"], columns=["source", "variant"], values="q (BH)")
+piv.round(4)
+
+##CELL md
+## 5. Where do Qwen-based and human-based trends disagree?
+
+1. **Level:** per genre, the time-averaged share of non-neutral clips under both label sources, and a paired Wilcoxon signed-rank test over the episodes of that genre (each episode gives one human-minus-Qwen difference).
+2. **Shape:** the Spearman correlation between the Qwen and the human curve of the non-neutral share across time bins. A high correlation means both sources agree *when* a podcast gets emotional, even if they disagree on *how much*.
+3. **Significance agreement:** genre pairs that are significantly different under one label source but not under the other (from §4).
+
+##CELL code
+rows = []
+for gname in GENRE_LIST:
+    eps_g = EP_GENRE[EP_GENRE == gname].index
+    hq = []
+    for name in ["Human (7)", "Qwen (7)"]:
+        sh = SHARES[name]; e = 1 - sh["neutral"]
+        hq.append(e[e.index.get_level_values(0).isin(eps_g)])
+    both_ = pd.concat(hq, axis=1, keys=["human", "qwen"]).dropna()
+    per_ep = both_.groupby(level=0).mean()
+    curve = both_.groupby(level=1).mean().loc[lambda x: x.index < MAX_BINS]
+    w_p = stats.wilcoxon(per_ep.human, per_ep.qwen).pvalue if len(per_ep) >= 5 and (per_ep.human != per_ep.qwen).any() else np.nan
+    rho = stats.spearmanr(curve.human, curve.qwen).correlation if len(curve) >= 4 else np.nan
+    rows.append({"genre": gname, "episodes": len(per_ep), "non-neutral share human": per_ep.human.mean(),
+                 "non-neutral share Qwen": per_ep.qwen.mean(), "difference": per_ep.human.mean() - per_ep.qwen.mean(),
+                 "Wilcoxon p (paired)": w_p, "Spearman ρ of time curves": rho})
+DIS = pd.DataFrame(rows).set_index("genre").round(4)
+DIS.to_csv(RES / "t4_qwen_vs_human_disagreement.csv"); display(DIS)
+
+flag = PA.assign(sig=PA["q (BH)"] < 0.05).pivot_table(index=["variant", "genre A", "genre B"], columns="source", values="sig")
+disagree = flag[flag["Human (7)"] != flag["Qwen (7)"]]
+print(f"genre pairs where the significance decision differs between human and Qwen labels: {len(disagree)}")
+disagree
+
+##CELL code
+# difference heatmap: human minus Qwen non-neutral share, genre x time bin
+H = (1 - SHARES["Human (7)"]["neutral"]); Q = (1 - SHARES["Qwen (7)"]["neutral"])
+D = pd.concat([H, Q], axis=1, keys=["h", "q"]).dropna()
+D["diff"] = D.h - D.q
+D["genre"] = D.index.get_level_values(0).map(EP_GENRE); D["bin"] = D.index.get_level_values(1)
+heat = D[D.bin < MAX_BINS].groupby(["genre", "bin"])["diff"].mean().unstack().reindex(GENRE_LIST)
+heat.columns = [f"{b * BIN}-{(b + 1) * BIN}" for b in heat.columns]
+plt.figure(figsize=(16, 6))
+sns.heatmap(heat, cmap="RdBu_r", center=0, annot=True, fmt=".2f", annot_kws={"size": 7}, cbar_kws={"label": "human − Qwen"})
+plt.title("Non-neutral share: human minus Qwen, per genre and 5-minute bin"); plt.xlabel("minutes")
+savefig("t4_disagreement_heatmap"); plt.show()
+
+##CELL md
+## 6. Discussion
+
+> 📝 **Fill in after running.** Points to cover in the report:
+> * **Shape of the trends.** Is the first bin (introduction) more neutral than the rest? Does emotional share rise, stay flat or fall towards the end? Which genres show a clear trajectory and which are flat?
+> * **Genre differences.** Report the omnibus p-values (level+shape and shape-only) for human and Qwen labels, and list the significant genre pairs. A common outcome is that genres differ clearly in *level* (e.g. Politics carries more anger/contempt than Health) but much less in *shape*.
+> * **Transitions.** Emotions are typically "sticky" (lift > 1 on the diagonal): an angry clip is more likely followed by another angry clip. Which emotions are most persistent, and which most often return to neutral?
+> * **Qwen vs human.** Qwen's curves are near zero emotional share almost everywhere, so they underestimate emotion in every genre (positive differences in the heatmap); the Spearman correlations tell whether Qwen at least gets the *timing* right. Any pair that is significant under one source and not the other is a concrete case where the weak labels would lead to a different scientific conclusion.
+> * **Caveats.** Small genres have few episodes, so wide CIs and low power; long episodes have few episodes in their late bins; the human labels themselves come from many annotators with different thresholds for "neutral".

@@ -1,0 +1,8 @@
+row_0,neutral,anger,happy,sad,fear,surprise,disgust
+neutral,2955,248,19,53,6,6,3
+anger,258,122,1,2,1,1,1
+happy,15,1,0,1,0,0,0
+sad,45,8,2,8,0,0,0
+fear,6,1,0,0,0,0,0
+surprise,6,1,0,0,0,0,0
+disgust,3,1,0,0,0,0,0

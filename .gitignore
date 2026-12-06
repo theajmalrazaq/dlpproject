@@ -53,7 +53,3 @@ ehthumbs.db
 .coverage
 htmlcov/
 
-# Project data and source cells (not to be published)
-data/
-src/
-phase2/build_notebooks.py

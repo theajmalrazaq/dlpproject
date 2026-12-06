@@ -1,0 +1,13 @@
+h12,n_clips,qwen_says_neutral,qwen_recall (matching 7-class)
+neutral,29713,0.962,0.962
+anger,3398,0.597,0.386
+happy,2593,0.818,0.134
+sad,2337,0.783,0.162
+fear,597,0.853,0.09
+surprise,1057,0.865,0.091
+disgust,851,0.788,0.021
+contempt,1916,0.867,0.007
+sarcastic,2033,0.836,0.006
+excited,1221,0.866,0.055
+sympathetic,916,0.891,0.052
+hopeful,2482,0.947,0.027

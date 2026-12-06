@@ -1,0 +1,4 @@
+baseline,F1_7,UAR_7,F1_12,UAR_12
+Majority: always 'neutral',0.107 ± 0.000,0.143 ± 0.000,nan ± nan,nan ± nan
+Qwen zero-shot (its own label),0.294 ± 0.000,0.268 ± 0.000,nan ± nan,nan ± nan
+Random (human train prior),0.142 ± 0.000,0.143 ± 0.001,0.083 ± 0.001,0.083 ± 0.001

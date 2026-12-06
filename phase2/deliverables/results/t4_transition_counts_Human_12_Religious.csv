@@ -1,0 +1,13 @@
+row_0,neutral,anger,happy,sad,fear,surprise,disgust,contempt,sarcastic,excited,sympathetic,hopeful
+neutral,2201,130,61,37,9,9,31,30,64,30,22,43
+anger,133,109,2,5,0,3,2,9,13,13,8,5
+happy,59,1,16,1,0,0,4,2,1,0,1,1
+sad,31,6,3,25,1,0,2,2,1,1,3,6
+fear,7,0,1,1,2,0,0,0,0,2,0,0
+surprise,11,1,1,0,0,1,0,0,0,2,0,2
+disgust,31,4,1,1,0,0,140,0,1,2,0,0
+contempt,30,12,1,1,0,0,0,15,2,3,1,4
+sarcastic,55,18,3,0,0,2,0,7,54,4,2,7
+excited,38,10,0,3,0,2,0,0,5,14,1,2
+sympathetic,24,4,1,2,0,0,0,0,2,0,7,3
+hopeful,43,6,2,6,0,1,0,4,6,3,0,21

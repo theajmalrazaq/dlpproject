@@ -1,0 +1,5 @@
+embedding,train reconstruction MSE,silhouette emotion(7) in 2-D,silhouette genre in 2-D
+xlmr_mean,0.486,-0.186,-0.331
+xlmr_cls,0.284,-0.18,-0.307
+e5,0.791,-0.103,-0.279
+w2v,0.613,-0.172,-0.272

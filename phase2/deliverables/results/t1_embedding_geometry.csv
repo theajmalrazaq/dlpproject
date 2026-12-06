@@ -1,0 +1,5 @@
+embedding,dim,mean cos (random pairs),mean cos after centering,silhouette emotion(7),silhouette genre
+xlmr_mean,768,0.996,0.037,-0.038,-0.065
+xlmr_cls,768,0.996,0.163,-0.075,-0.19
+e5,768,0.836,-0.0,-0.021,-0.034
+w2v,300,0.816,0.007,-0.032,-0.051

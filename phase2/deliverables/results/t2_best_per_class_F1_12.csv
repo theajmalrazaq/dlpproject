@@ -1,0 +1,13 @@
+,"F1 (best human model, 12-class)",support
+neutral,0.666 ± 0.007,6526
+anger,0.361 ± 0.005,926
+happy,0.327 ± 0.002,560
+sad,0.204 ± 0.015,422
+fear,0.127 ± 0.012,130
+surprise,0.064 ± 0.018,180
+disgust,0.093 ± 0.021,142
+contempt,0.114 ± 0.011,431
+sarcastic,0.103 ± 0.008,493
+excited,0.068 ± 0.008,230
+sympathetic,0.127 ± 0.021,224
+hopeful,0.346 ± 0.007,596
