@@ -67,24 +67,9 @@ st.markdown(
     }}
 
     .block-container {{
-        padding-top: 2rem;
+        padding-top: 3.5rem;
         padding-bottom: 3rem;
         max-width: 1200px;
-    }}
-
-    .hero-eyebrow {{
-        display: inline-flex;
-        align-items: center;
-        font-size: 0.72rem;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: {ACCENT};
-        background: rgba(94, 234, 212, 0.10);
-        border: 1px solid rgba(94, 234, 212, 0.25);
-        padding: 4px 10px;
-        border-radius: 999px;
-        margin-bottom: 0.65rem;
     }}
 
     .hero-title {{
@@ -205,7 +190,6 @@ def clock(seconds):
 
 st.markdown(
     """
-    <div class="hero-eyebrow">Urdu Podcast Studio</div>
     <h1 class="hero-title">Podcast Emotion Explorer</h1>
     <p class="hero-subtitle">
         Upload a transcribed podcast episode to map its emotion trends over time,
@@ -230,22 +214,12 @@ except Exception as exc:
 
 labels = bundle["cfg"]["labels"]
 
-up_col, guide_col = st.columns([1.35, 1], gap="medium")
-with up_col:
-    with st.container(border=True):
-        uploaded = st.file_uploader(
-            "Episode transcript (CSV)",
-            type=["csv"],
-            help="Upload a UTF-8 CSV with start_s and transcript (or human_transcript) columns.",
-        )
-with guide_col:
-    with st.container(border=True):
-        st.markdown("**What your CSV needs**")
-        st.markdown(
-            "- **`start_s`** — Clip start time in seconds\n"
-            "- **`transcript`** — Urdu text for the clip *(also accepts `human_transcript`)*"
-        )
-        st.caption("Each row should represent one clip from your episode.")
+with st.container(border=True):
+    uploaded = st.file_uploader(
+        "Episode transcript (CSV)",
+        type=["csv"],
+        help="Upload a UTF-8 CSV with start_s and transcript (or human_transcript) columns.",
+    )
 
 if uploaded is None:
     st.info("Upload an episode CSV above to get started.")
