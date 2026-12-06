@@ -55,4 +55,7 @@ htmlcov/
 src/
 
 
+.streamlit/*
+!.streamlit/config.toml
+.preview
 
