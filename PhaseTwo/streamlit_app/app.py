@@ -11,27 +11,27 @@ from emotion_core import load_bundle, normalize_columns, predict, trend_table, v
 
 APP_DIR = Path(__file__).resolve().parent
 
-BG = "#0B0F14"
-SURFACE = "#131922"
-BORDER = "#222B38"
-TEXT = "#F0F4F8"
-MUTED = "#94A3B8"
-ACCENT = "#5EEAD4"
-GRID = "#1C2430"
+BG = "#FFFFFF"
+SURFACE = "#F8FAFC"
+BORDER = "#E2E8F0"
+TEXT = "#0F172A"
+MUTED = "#64748B"
+ACCENT = "#DC2626"
+GRID = "#E2E8F0"
 
 EMO_COLORS = {
-    "neutral": "#94A3B8",
-    "anger": "#F87171",
-    "happy": "#4ADE80",
-    "sad": "#60A5FA",
-    "fear": "#A78BFA",
-    "surprise": "#FACC15",
-    "disgust": "#C29B61",
-    "contempt": "#F472B6",
-    "sarcastic": "#22D3EE",
-    "excited": "#FB923C",
-    "sympathetic": "#93C5FD",
-    "hopeful": "#5EEAD4",
+    "neutral": "#64748B",
+    "anger": "#DC2626",
+    "happy": "#16A34A",
+    "sad": "#2563EB",
+    "fear": "#7C3AED",
+    "surprise": "#D97706",
+    "disgust": "#92400E",
+    "contempt": "#DB2777",
+    "sarcastic": "#0891B2",
+    "excited": "#EA580C",
+    "sympathetic": "#3B82F6",
+    "hopeful": "#0D9488",
 }
 
 
