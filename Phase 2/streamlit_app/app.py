@@ -19,8 +19,6 @@ def _first_dir(*candidates):
     return candidates[0]
 
 
-# Look for the model and the figures next to this file first, then under the
-# repository root Streamlit Cloud runs from, whichever name the folder has.
 MODEL_DIR = _first_dir(
     APP_DIR / "model",
     APP_DIR.parent / "model",
@@ -71,7 +69,7 @@ st.markdown(
 try:
     with st.spinner("Loading the encoder and emotion head (first run only)…"):
         bundle = get_bundle()
-except Exception as exc:  # network, missing weights, out of memory
+except Exception as exc:
     st.markdown(
         ui.error_panel(
             "The model could not be loaded",
@@ -102,7 +100,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── 01 episode input ─────────────────────────────────────────────────────────
 st.markdown(ui.section("01", "Episode input", "CSV · one row per clip"), unsafe_allow_html=True)
 
 left, right = st.columns([1.25, 1], gap="medium")
@@ -241,7 +238,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── 02 clip readout ──────────────────────────────────────────────────────────
 st.markdown(ui.section("02", "Clip readout", "confidence over all 12 labels"), unsafe_allow_html=True)
 
 sel_col, meta_col = st.columns([1, 1.5], gap="medium")
@@ -275,7 +271,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── 03 timeline ──────────────────────────────────────────────────────────────
 st.markdown(ui.section("03", "Timeline", "emotion share per bin · per-clip scatter"), unsafe_allow_html=True)
 
 ctl_a, ctl_b, ctl_c = st.columns([1.2, 1, 1.4], gap="medium")
@@ -337,7 +332,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── 04 predictions ───────────────────────────────────────────────────────────
 st.markdown(ui.section("04", "Predictions", f"{len(out)} rows · sorted by start time"), unsafe_allow_html=True)
 
 cols = ["clip"] + (["speaker"] if "speaker" in out.columns else []) + [
@@ -367,7 +361,6 @@ with dl_col:
         mime="text/csv",
     )
 
-# ── 05 evidence ──────────────────────────────────────────────────────────────
 st.markdown(ui.section("05", "Evidence", "held-out evaluation, from the phase 2 report"), unsafe_allow_html=True)
 
 figures = [

@@ -5,7 +5,6 @@ once. app.py only composes: it calls these builders and injects the CSS.
 """
 import html
 
-# ── tokens ────────────────────────────────────────────────────────────────────
 BG = "#0E1116"
 SURFACE = "#141A21"
 SURFACE_2 = "#1A222B"
@@ -20,7 +19,6 @@ GRID = "#1B242D"
 MONO = "JetBrains Mono"
 DANGER = "#F26D6D"
 
-# one colour per emotion, tuned for a dark surface
 EMO_COLORS = {
     "neutral": "#7D8B99",
     "anger": "#F26D6D",
@@ -51,7 +49,6 @@ CSS = """
   --urdu:'Noto Naskh Arabic','Jameel Noori Nastaleeq',var(--sans);
 }
 
-/* ── shell ─────────────────────────────────────────────────────────────────── */
 html, body, [data-testid="stAppViewContainer"]{background:var(--bg) !important;}
 [data-testid="stAppViewContainer"]{
   color:var(--text);
@@ -72,7 +69,6 @@ html, body, [data-testid="stAppViewContainer"]{background:var(--bg) !important;}
   color:var(--accent);border:1px solid var(--border);border-radius:3px;padding:1px 5px;
 }
 
-/* ── controls ──────────────────────────────────────────────────────────────── */
 *:focus-visible{outline:2px solid var(--accent) !important;outline-offset:2px !important;}
 [data-testid="stWidgetLabel"] p, .stSelectbox label p, .stSlider label p{
   font-family:var(--mono) !important;font-size:10px !important;font-weight:500;
@@ -154,7 +150,6 @@ ul[role="listbox"] li:hover, ul[role="listbox"] li[aria-selected="true"]{backgro
 }
 hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
 
-/* ── hero ──────────────────────────────────────────────────────────────────── */
 .mi-hero{
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2.5rem;align-items:end;
   padding-bottom:1.7rem;border-bottom:1px solid var(--border);
@@ -176,7 +171,6 @@ hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
 }
 .mi-chip b{color:var(--text);font-weight:500;}
 
-/* ── stat band ─────────────────────────────────────────────────────────────── */
 .mi-band{
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;
   background:var(--border);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;
@@ -192,7 +186,6 @@ hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
 .mi-cell--accent .mi-cell-v{color:var(--accent);}
 .mi-cell-n{font-family:var(--sans);font-size:11.5px;color:var(--muted);margin-top:3px;}
 
-/* ── section head ──────────────────────────────────────────────────────────── */
 .mi-sec{
   display:flex;align-items:baseline;gap:10px;margin:2.4rem 0 1rem;
   padding-bottom:9px;border-bottom:1px solid var(--border);
@@ -201,7 +194,6 @@ hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
 .mi-sec-t{font-family:var(--mono);font-size:12.5px;font-weight:500;letter-spacing:.15em;text-transform:uppercase;color:var(--text);}
 .mi-sec-h{margin-left:auto;text-align:right;font-family:var(--sans);font-size:11.5px;color:var(--faint);}
 
-/* ── panels ────────────────────────────────────────────────────────────────── */
 .mi-panel{
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
   padding:18px;height:100%;
@@ -225,7 +217,6 @@ hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
 }
 .mi-codes .mi-opt{color:var(--faint);border-style:dashed;}
 
-/* ── clip readout ──────────────────────────────────────────────────────────── */
 .mi-readout{
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;
 }
@@ -257,14 +248,12 @@ hr{border-color:var(--border) !important;margin:1.8rem 0 !important;}
   direction:rtl;text-align:right;unicode-bidi:plaintext;
 }
 
-/* ── footer ────────────────────────────────────────────────────────────────── */
 .mi-foot{
   display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;
   margin-top:3rem;padding-top:14px;border-top:1px solid var(--border);
   font-family:var(--mono);font-size:10px;line-height:1.7;color:var(--faint);
 }
 
-/* ── responsive ────────────────────────────────────────────────────────────── */
 @media (max-width:760px){
   .block-container{padding:1.4rem 1rem 3rem;}
   .mi-hero{grid-template-columns:1fr;gap:16px;align-items:start;}
@@ -292,7 +281,6 @@ def _e(value):
     return html.escape(str(value))
 
 
-# ── HTML builders ─────────────────────────────────────────────────────────────
 def hero(eyebrow, headline, lead, chips):
     chips_html = "".join(f'<span class="mi-chip">{c}</span>' for c in chips)
     return (
@@ -396,7 +384,6 @@ def footer(left, right):
     return f'<div class="mi-foot"><span>{_e(left)}</span><span>{_e(right)}</span></div>'
 
 
-# ── chart theme ───────────────────────────────────────────────────────────────
 def style_chart(chart, height):
     import altair as alt
 
