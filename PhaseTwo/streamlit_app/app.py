@@ -72,14 +72,20 @@ st.markdown(
         max-width: 1200px;
     }}
 
+    .hero-wrap {{
+        text-align: center;
+        width: 100%;
+        margin: 0 auto 1.75rem auto;
+    }}
+
     .hero-title {{
         font-size: 2.1rem;
         font-weight: 700;
         letter-spacing: -0.025em;
         color: {TEXT};
-        margin: 0 0 0.35rem 0;
+        margin: 0 0 0.45rem 0;
         line-height: 1.18;
-        text-align: center;
+        text-align: center !important;
     }}
 
     .hero-title a {{
@@ -89,10 +95,10 @@ st.markdown(
     .hero-subtitle {{
         font-size: 1rem;
         color: {MUTED};
-        margin: 0 auto 1.5rem auto;
+        margin: 0 auto !important;
         max-width: 680px;
         line-height: 1.55;
-        text-align: center;
+        text-align: center !important;
     }}
 
     .episode-bar {{
@@ -196,11 +202,13 @@ def clock(seconds):
 
 st.markdown(
     """
-    <h1 class="hero-title">Podcast Emotion Explorer</h1>
-    <p class="hero-subtitle">
-        Upload a transcribed podcast episode to map its emotion trends over time,
-        view the clip-by-clip timeline, and download predictions.
-    </p>
+    <div class="hero-wrap">
+        <h1 class="hero-title">Podcast Emotion Explorer</h1>
+        <div class="hero-subtitle">
+            Upload a transcribed podcast episode to map its emotion trends over time,
+            view the clip-by-clip timeline, and download predictions.
+        </div>
+    </div>
     """,
     unsafe_allow_html=True,
 )
