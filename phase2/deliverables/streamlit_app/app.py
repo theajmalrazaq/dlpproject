@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -15,7 +16,7 @@ EMO_COLORS = {"neutral": "#9e9e9e", "anger": "#d62728", "happy": "#2ca02c", "sad
 
 @st.cache_resource(show_spinner="Loading the text encoder and the emotion model (first run only)...")
 def get_bundle():
-    return load_bundle("model")
+    return load_bundle(Path(__file__).resolve().parent / "model")
 
 
 st.title("🎙️ Urdu Podcast Emotion Analyzer")
