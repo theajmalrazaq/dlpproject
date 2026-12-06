@@ -1,13 +1,13 @@
 [theme]
 base = "dark"
 primaryColor = "#5EEAD4"
-backgroundColor = "#0E1116"
-secondaryBackgroundColor = "#141A21"
-textColor = "#E6EDF3"
-borderColor = "#232C36"
-font = "monospace"
-headingFont = "monospace"
-baseRadius = "small"
+backgroundColor = "#0B0F14"
+secondaryBackgroundColor = "#131922"
+textColor = "#F0F4F8"
+borderColor = "#222B38"
+font = "sans serif"
+headingFont = "sans serif"
+baseRadius = "medium"
 showWidgetBorder = true
 
 [client]

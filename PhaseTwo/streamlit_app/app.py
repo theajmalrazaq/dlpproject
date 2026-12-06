@@ -1,4 +1,5 @@
 import hashlib
+import html
 import time
 from pathlib import Path
 
@@ -10,27 +11,27 @@ from emotion_core import load_bundle, normalize_columns, predict, trend_table, v
 
 APP_DIR = Path(__file__).resolve().parent
 
-BG = "#0E1116"
-SURFACE = "#141A21"
-BORDER = "#232C36"
-TEXT = "#E6EDF3"
-MUTED = "#8B98A5"
-ACCENT = "#EF4444"
-GRID = "#1B242D"
+BG = "#0B0F14"
+SURFACE = "#131922"
+BORDER = "#222B38"
+TEXT = "#F0F4F8"
+MUTED = "#94A3B8"
+ACCENT = "#5EEAD4"
+GRID = "#1C2430"
 
 EMO_COLORS = {
-    "neutral": "#7D8B99",
-    "anger": "#F26D6D",
+    "neutral": "#94A3B8",
+    "anger": "#F87171",
     "happy": "#4ADE80",
     "sad": "#60A5FA",
     "fear": "#A78BFA",
-    "surprise": "#FDE047",
-    "disgust": "#BFA069",
+    "surprise": "#FACC15",
+    "disgust": "#C29B61",
     "contempt": "#F472B6",
     "sarcastic": "#22D3EE",
     "excited": "#FB923C",
     "sympathetic": "#93C5FD",
-    "hopeful": "#86EFAC",
+    "hopeful": "#5EEAD4",
 }
 
 
@@ -48,11 +49,6 @@ MODEL_DIR = _first_dir(
     Path.cwd() / "phase2" / "deliverables" / "streamlit_app" / "model",
     Path.cwd() / "PhaseTwo" / "streamlit_app" / "model",
 )
-FIG_DIR = _first_dir(
-    APP_DIR.parent / "report" / "figures",
-    Path.cwd() / "phase2" / "deliverables" / "report" / "figures",
-    Path.cwd() / "PhaseTwo" / "report" / "figures",
-)
 
 st.set_page_config(
     page_title="Podcast Emotion Explorer",
@@ -60,6 +56,96 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+st.markdown(
+    f"""
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    html, body, [class*="css"] {{
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }}
+
+    .block-container {{
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+        max-width: 1200px;
+    }}
+
+    .hero-eyebrow {{
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: {ACCENT};
+        background: rgba(94, 234, 212, 0.10);
+        border: 1px solid rgba(94, 234, 212, 0.25);
+        padding: 4px 10px;
+        border-radius: 999px;
+        margin-bottom: 0.65rem;
+    }}
+
+    .hero-title {{
+        font-size: 2.1rem;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        color: {TEXT};
+        margin: 0 0 0.35rem 0;
+        line-height: 1.18;
+    }}
+
+    .hero-subtitle {{
+        font-size: 1rem;
+        color: {MUTED};
+        margin: 0 0 1.5rem 0;
+        max-width: 680px;
+        line-height: 1.55;
+    }}
+
+    .episode-bar {{
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        align-items: center;
+        font-size: 0.9rem;
+        color: {MUTED};
+    }}
+
+    .episode-bar strong {{
+        color: {TEXT};
+        font-weight: 600;
+    }}
+
+    div[data-testid="stMetric"] {{
+        padding: 0.15rem 0;
+    }}
+
+    div[data-testid="stMetricValue"] {{
+        font-size: 1.65rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }}
+
+    .stTabs [data-baseweb="tab-list"] {{
+        gap: 0.5rem;
+        border-bottom: 1px solid {BORDER};
+        margin-bottom: 1rem;
+    }}
+
+    .stTabs [data-baseweb="tab"] {{
+        padding: 0.6rem 1.1rem;
+        font-weight: 500;
+    }}
+
+    #MainMenu {{visibility: hidden;}}
+    footer {{visibility: hidden;}}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 
 def emotion_scale(order):
     return alt.Scale(domain=order, range=[EMO_COLORS.get(c, ACCENT) for c in order])
@@ -72,9 +158,9 @@ def styled(chart, height):
         gridColor=GRID,
         domainColor=BORDER,
         tickColor=BORDER,
-        labelFontSize=10,
-        titleFontSize=10,
-        labelPadding=6,
+        labelFontSize=11,
+        titleFontSize=11,
+        labelPadding=8,
         titlePadding=10,
         gridDash=[2, 4],
     )
@@ -87,20 +173,15 @@ def styled(chart, height):
         .configure_legend(
             labelColor=MUTED,
             titleColor=MUTED,
-            labelFontSize=10,
-            titleFontSize=10,
-            symbolSize=70,
+            labelFontSize=11,
+            titleFontSize=11,
+            symbolSize=80,
             symbolStrokeWidth=0,
             labelLimit=160,
             padding=10,
             offset=12,
         )
     )
-
-
-def section(number, title, hint=""):
-    st.caption(f"{number} · {hint.upper()}" if hint else number)
-    st.subheader(title)
 
 
 def band(cells):
@@ -122,67 +203,61 @@ def clock(seconds):
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
-st.caption("PODCAST EMOTION ANALYSIS")
-st.title("Explore emotions across a podcast episode")
 st.markdown(
-    "Upload a CSV with a start time and transcript for each clip. Review the predicted "
-    "emotion for every clip, explore emotion shares over time, and download the results."
+    """
+    <div class="hero-eyebrow">Urdu Podcast Studio</div>
+    <h1 class="hero-title">Podcast Emotion Explorer</h1>
+    <p class="hero-subtitle">
+        Upload a transcribed podcast episode to map its emotion trends over time,
+        view the clip-by-clip timeline, and download predictions.
+    </p>
+    """,
+    unsafe_allow_html=True,
 )
 
 try:
-    with st.spinner("Loading the encoder and emotion head (first run only)…"):
+    with st.spinner("Getting the app ready…"):
         bundle = get_bundle()
 except Exception as exc:
     st.error(
-        f"**The model could not be loaded** — {type(exc).__name__}: {exc}\n\n"
-        "The first start downloads intfloat/multilingual-e5-base (~1.1 GB) from the "
-        "Hugging Face Hub, so it needs network access and roughly 1 GB of RAM."
+        f"**Couldn't load the emotion analyzer** — {type(exc).__name__}: {exc}\n\n"
+        "Please check your internet connection and available memory, then try again."
     )
-    if st.button("Retry model load"):
+    if st.button("Try again"):
         st.cache_resource.clear()
         st.rerun()
     st.stop()
 
-cfg = bundle["cfg"]
-sel = cfg["selected"]
-labels = cfg["labels"]
-head_name = f"MLP {cfg['arch']['hidden'][0]}→{cfg['arch']['hidden'][1]}"
+labels = bundle["cfg"]["labels"]
 
-section("", "Upload an episode", "CSV with one row per clip")
-
-up_col, guide_col = st.columns([1.3, 1], gap="medium")
+up_col, guide_col = st.columns([1.35, 1], gap="medium")
 with up_col:
     with st.container(border=True):
         uploaded = st.file_uploader(
-            "Episode CSV",
+            "Episode transcript (CSV)",
             type=["csv"],
-            help="UTF-8 CSV. Needs a start_s column (seconds) and a transcript column; "
-            "human_transcript is accepted as an alias.",
+            help="Upload a UTF-8 CSV with start_s and transcript (or human_transcript) columns.",
         )
 with guide_col:
     with st.container(border=True):
-        if uploaded is None:
-            st.markdown("**Upload an episode CSV to begin**")
-            st.markdown(
-                "Each row should represent one clip from a transcribed podcast episode."
-            )
-            st.markdown(
-                "1. time in seconds for the start of each clip\n"
-                "2. the Urdu transcript for that clip\n"
-                "3. one row per clip; speaker and segment_id are used when present"
-            )
-            st.caption("Required columns: start_s and transcript")
+        st.markdown("**What your CSV needs**")
+        st.markdown(
+            "- **`start_s`** — Clip start time in seconds\n"
+            "- **`transcript`** — Urdu text for the clip *(also accepts `human_transcript`)*"
+        )
+        st.caption("Each row should represent one clip from your episode.")
 
 if uploaded is None:
-    st.caption("Awaiting an episode · nothing is scored until you run it")
+    st.info("Upload an episode CSV above to get started.")
     st.stop()
 
 uploaded_id = hashlib.md5(uploaded.getvalue()).hexdigest()
+
 try:
     df = pd.read_csv(uploaded, encoding="utf-8-sig")
 except Exception as exc:
-    st.error(f"**Could not read the file as CSV** — {type(exc).__name__}: {exc}")
-    if st.button("Choose another file"):
+    st.error(f"**We couldn't open this file as a CSV** — {type(exc).__name__}: {exc}")
+    if st.button("Try another file"):
         st.rerun()
     st.stop()
 
@@ -191,7 +266,7 @@ errors = validate(df)
 if errors:
     for message in errors:
         st.error(message)
-    st.caption("Fix the header row and upload again — the previous file is replaced, not merged.")
+    st.caption("Update your CSV columns and upload it again to continue.")
     st.stop()
 
 df = df.copy()
@@ -199,18 +274,29 @@ df["start_s"] = pd.to_numeric(df["start_s"])
 df["transcript"] = df["transcript"].fillna("").astype(str)
 df = df.sort_values("start_s").reset_index(drop=True)
 
-run_col, hint_col = st.columns([1, 2.2], gap="medium")
-with run_col:
-    run = st.button("Run classification", type="primary", width="stretch")
-with hint_col:
-    st.caption(
-        f"Runs on CPU, {len(df)} clips. The encoder is embedded once per browser session, "
-        "so a second run is faster than the first; progress is shown below."
-    )
+results = st.session_state.get("results")
+has_results = bool(results and results.get("key") == uploaded_id)
+
+with st.container(border=True):
+    info_col, action_col = st.columns([2.4, 1], gap="medium")
+    with info_col:
+        st.markdown(
+            f"""
+            <div class="episode-bar">
+                <span><strong>{html.escape(uploaded.name)}</strong></span>
+                <span><strong>{len(df)}</strong> clips</span>
+                <span><strong>{clock(df.start_s.max())}</strong> duration</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with action_col:
+        button_label = "Re-analyze Episode" if has_results else "Analyze Episode"
+        run = st.button(button_label, type="primary", width="stretch")
 
 if run:
     t0 = time.time()
-    with st.status("Scoring clips", expanded=True) as status:
+    with st.status("Analyzing episode…", expanded=True) as status:
         bar = st.progress(0.0)
         top_labels, probs = predict(
             bundle,
@@ -219,22 +305,20 @@ if run:
         )
         elapsed = time.time() - t0
         bar.empty()
-        status.update(label=f"Scored {len(df)} clips in {elapsed:.1f} s", state="complete")
+        status.update(label=f"Analyzed {len(df)} clips in {elapsed:.1f}s", state="complete")
     st.session_state["results"] = {
         "key": uploaded_id,
         "probs": probs,
         "elapsed": elapsed,
         "n": len(df),
     }
+    has_results = True
 
-results = st.session_state.get("results")
-if not results or results.get("key") != uploaded_id:
-    st.info(
-        "**Awaiting a run.** The episode is parsed and valid. Run the classifier to score "
-        "every clip; the timeline, the readout and the table fill in afterwards."
-    )
+if not has_results:
+    st.info("Your episode is ready. Click **Analyze Episode** above to see the results.")
     st.stop()
 
+results = st.session_state["results"]
 probs = results["probs"]
 pred = [labels[i] for i in probs.argmax(1)]
 conf = probs.max(1)
@@ -255,168 +339,128 @@ for column in ["segment_id", "speaker"]:
         out.insert(1, column, df[column])
 
 non_neutral = out[out.predicted_emotion != "neutral"]
-dominant = non_neutral.predicted_emotion.mode().iat[0] if len(non_neutral) else "—"
+dominant = non_neutral.predicted_emotion.mode().iat[0].capitalize() if len(non_neutral) else "—"
+dominant_note = (
+    f"{non_neutral.predicted_emotion.value_counts().iloc[0]} clips"
+    if len(non_neutral)
+    else "All clips neutral"
+)
 
 band(
     [
-        ("Clips scored", str(len(out)), f"in {results['elapsed']:.1f} s on CPU"),
-        ("Non-neutral clips", f"{len(non_neutral) / len(out):.0%}", f"{len(non_neutral)} of {len(out)}"),
-        (
-            "Most frequent emotion",
-            dominant,
-            f"{non_neutral.predicted_emotion.value_counts().iloc[0]} clips"
-            if len(non_neutral)
-            else "all clips neutral",
-        ),
-        ("Median confidence", f"{out.confidence.median():.3f}", "softmax of the top label"),
+        ("Clips Analyzed", str(len(out)), f"{clock(df.start_s.max())} episode length"),
+        ("Emotional Moments", f"{len(non_neutral) / len(out):.0%}", f"{len(non_neutral)} of {len(out)} clips"),
+        ("Top Emotion", dominant, dominant_note),
+        ("Avg. Confidence", f"{out.confidence.median():.0%}", "Typical prediction certainty"),
     ]
 )
 
-section("", "Predictions", "Select a clip to inspect its emotion scores")
+tab_trends, tab_table = st.tabs(["Emotion Trends & Timeline", "Clip Predictions & Export"])
 
-pick_col, note_col = st.columns([1, 1.5], gap="medium")
-with pick_col:
-    idx = st.selectbox(
-        "Clip",
-        options=list(range(len(out))),
-        format_func=lambda i: (
-            f"{out['clip'][i]:03d} · {out.time[i]} · {out.predicted_emotion[i]} · {out.confidence[i]:.2f}"
-            + (f" · {out.speaker[i]}" if "speaker" in out.columns else "")
-        ),
-    )
-row = out.iloc[idx]
-speaker = f" · {row.speaker}" if "speaker" in out.columns and pd.notna(row.speaker) else ""
-with note_col:
-    st.caption(
-        f"Clip {row['clip']:03d} starts at {row.time} (minute {row.minute:.2f}){speaker}. "
-        "Sorted by start time; the strongest label leads the readout."
-    )
+with tab_trends:
+    trend_hdr, trend_ctl = st.columns([2, 1], gap="medium")
+    with trend_hdr:
+        st.subheader("Emotion Trends")
+        st.caption("Share of each emotion across 5-minute intervals")
+    with trend_ctl:
+        hide_neutral = st.toggle("Hide neutral clips", value=True)
 
-readout_col, evidence_col = st.columns([2.1, 1], gap="medium")
+    bin_min = 5
+    order = [e for e in labels if not hide_neutral or e != "neutral"]
+    trend = trend_table(out["minute"], out["predicted_emotion"], labels, bin_min)
+    trend = trend[trend.emotion != "neutral"] if hide_neutral else trend
 
-with readout_col:
-    ranked = sorted(zip(labels, probs[idx]), key=lambda kv: kv[1], reverse=True)
-    ranked_df = pd.DataFrame(ranked, columns=["emotion", "probability"])
-    bars = (
-        alt.Chart(ranked_df)
-        .mark_bar(cornerRadiusTopRight=2, cornerRadiusBottomRight=2)
+    trend_chart = (
+        alt.Chart(trend)
+        .mark_line(
+            point=alt.OverlayMarkDef(size=55, filled=True, stroke=BG, strokeWidth=1.5),
+            strokeWidth=2,
+        )
         .encode(
-            y=alt.Y("emotion:N", sort=None, title=None),
-            x=alt.X("probability:Q", title="softmax probability", axis=alt.Axis(format="%")),
-            color=alt.Color("emotion:N", scale=emotion_scale(labels), legend=None),
+            x=alt.X(
+                "bin_start_min:Q",
+                title="Episode time (minutes)",
+                axis=alt.Axis(values=list(range(0, int(df.start_s.max() / 60) + bin_min, bin_min))),
+            ),
+            y=alt.Y("share:Q", title="Share of clips", axis=alt.Axis(format="%", tickCount=5)),
+            color=alt.Color("emotion:N", scale=emotion_scale(order), title=None, sort=order),
             tooltip=[
-                alt.Tooltip("emotion:N", title="emotion"),
-                alt.Tooltip("probability:Q", title="P", format=".3f"),
+                alt.Tooltip("bin:N", title="Interval (min)"),
+                alt.Tooltip("emotion:N", title="Emotion"),
+                alt.Tooltip("share:Q", title="Share", format=".1%"),
             ],
         )
+        .interactive()
     )
-    st.altair_chart(styled(bars, 300), width="stretch")
+    st.altair_chart(styled(trend_chart, 330), width="stretch")
+
+    st.divider()
+
+    st.subheader("Per-Clip Emotion Timeline")
+    scatter = (
+        alt.Chart(out)
+        .mark_circle(size=85, stroke=BG, strokeWidth=1)
+        .encode(
+            x=alt.X("minute:Q", title="Episode time (minutes)"),
+            y=alt.Y("predicted_emotion:N", title=None, sort=labels, axis=alt.Axis(labelOverlap="greedy")),
+            color=alt.Color("predicted_emotion:N", scale=emotion_scale(labels), legend=None),
+            opacity=alt.Opacity("confidence:Q", scale=alt.Scale(range=[0.35, 1.0]), legend=None),
+            tooltip=[
+                alt.Tooltip("clip:Q", title="Clip"),
+                alt.Tooltip("time:N", title="Time"),
+                alt.Tooltip("predicted_emotion:N", title="Emotion"),
+                alt.Tooltip("confidence:Q", title="Confidence", format=".0%"),
+                alt.Tooltip("transcript:N", title="Transcript"),
+            ],
+        )
+        .interactive()
+    )
+    st.altair_chart(styled(scatter, 330), width="stretch")
     st.caption(
-        f"Ranked strongest first — {ranked_df.emotion.iat[0]} at P = {ranked_df.probability.iat[0]:.3f}. "
-        "Values are softmax probabilities, not calibrated frequencies."
-    )
-    with st.container(border=True):
-        st.caption("TRANSCRIPT · URDU")
-        st.markdown(f"> {row.transcript}" if row.transcript else "> _(empty transcript)_")
-
-with evidence_col:
-    st.metric("Predicted emotion", row.predicted_emotion)
-    st.metric("Confidence", f"{row.confidence:.3f}", help="Softmax of the top label, not calibrated.")
-section("", "Emotion trends", "Share of clips in each 5-minute bin")
-
-ctl_a, ctl_b, ctl_c = st.columns([1.2, 1, 1.4], gap="medium")
-with ctl_a:
-    bin_min = 5
-    st.caption("Time bin · 5 minutes")
-with ctl_b:
-    hide_neutral = st.checkbox("Hide neutral", value=True)
-with ctl_c:
-    st.caption(
-        f"Episode runs {df.start_s.min() / 60:.0f}–{df.start_s.max() / 60:.0f} min · "
-        f"{(df.start_s.max() // 60 // bin_min) + 1} bins"
+        "Each dot represents a clip — brighter dots indicate higher confidence. "
+        "Hover over any dot to read its transcript."
     )
 
-order = [e for e in labels if not hide_neutral or e != "neutral"]
-trend = trend_table(out["minute"], out["predicted_emotion"], labels, bin_min)
-trend = trend[trend.emotion != "neutral"] if hide_neutral else trend
+with tab_table:
+    hdr_col, dl_col = st.columns([2.2, 1], gap="medium")
+    with hdr_col:
+        st.subheader("Predicted Emotions by Clip")
+        st.caption(f"{len(out)} clips sorted by start time")
+    with dl_col:
+        st.download_button(
+            "Download CSV",
+            out.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"{Path(uploaded.name).stem}_predictions.csv",
+            mime="text/csv",
+            type="primary",
+            width="stretch",
+        )
 
-trend_chart = (
-    alt.Chart(trend)
-    .mark_line(point=alt.OverlayMarkDef(size=45, filled=True, stroke=BG, strokeWidth=1.5), strokeWidth=1.6)
-    .encode(
-        x=alt.X(
-            "bin_start_min:Q",
-            title="minute at start of bin",
-            axis=alt.Axis(values=list(range(0, int(df.start_s.max() / 60) + bin_min, bin_min))),
-        ),
-        y=alt.Y("share:Q", title="share of clips", axis=alt.Axis(format="%", tickCount=5)),
-        color=alt.Color("emotion:N", scale=emotion_scale(order), title=None, sort=order),
-        tooltip=[
-            alt.Tooltip("bin:N", title="bin (min)"),
-            alt.Tooltip("emotion:N", title="emotion"),
-            alt.Tooltip("share:Q", title="share", format=".1%"),
-        ],
-    )
-    .interactive()
-)
-st.altair_chart(styled(trend_chart, 330), width="stretch")
-
-scatter = (
-    alt.Chart(out)
-    .mark_circle(size=80, stroke=BG, strokeWidth=1)
-    .encode(
-        x=alt.X("minute:Q", title="minute"),
-        y=alt.Y("predicted_emotion:N", title=None, sort=labels, axis=alt.Axis(labelOverlap="greedy")),
-        color=alt.Color("predicted_emotion:N", scale=emotion_scale(labels), legend=None),
-        opacity=alt.Opacity("confidence:Q", scale=alt.Scale(range=[0.35, 1.0]), legend=None),
-        tooltip=[
-            alt.Tooltip("clip:Q", title="clip"),
-            alt.Tooltip("time:N", title="start"),
-            alt.Tooltip("predicted_emotion:N", title="emotion"),
-            alt.Tooltip("confidence:Q", title="P", format=".3f"),
-            alt.Tooltip("transcript:N", title="transcript"),
-        ],
-    )
-    .interactive()
-)
-st.altair_chart(styled(scatter, 340), width="stretch")
-st.caption(
-    "One dot per clip; opacity follows the confidence, so faint dots are the clips the model "
-    "is least sure about. Hover for the transcript."
-)
-
-section("", "Clip predictions", f"{len(out)} clips · sorted by start time")
-
-columns = ["clip"] + (["speaker"] if "speaker" in out.columns else []) + [
-    "time",
-    "minute",
-    "predicted_emotion",
-    "confidence",
-    "transcript",
-]
-st.dataframe(
-    out[columns],
-    hide_index=True,
-    width="stretch",
-    height=min(440, 44 + 35 * len(out)),
-    column_config={
-        "clip": st.column_config.NumberColumn("clip", width="small"),
-        "speaker": st.column_config.TextColumn("speaker", width="small"),
-        "time": st.column_config.TextColumn("start", width="small"),
-        "minute": st.column_config.NumberColumn("minute", format="%.2f", width="small"),
-        "predicted_emotion": st.column_config.TextColumn("emotion", width="small"),
-        "confidence": st.column_config.NumberColumn("P", format="%.3f", width="small"),
-        "transcript": st.column_config.TextColumn("transcript", width="large"),
-    },
-)
-
-download_col, _ = st.columns([1, 2.2], gap="medium")
-with download_col:
-    st.download_button(
-        "Download predictions (CSV)",
-        out.to_csv(index=False).encode("utf-8-sig"),
-        file_name=f"{Path(uploaded.name).stem}_predictions.csv",
-        mime="text/csv",
+    columns = ["clip"] + (["speaker"] if "speaker" in out.columns else []) + [
+        "time",
+        "minute",
+        "predicted_emotion",
+        "confidence",
+        "transcript",
+    ]
+    st.dataframe(
+        out[columns],
+        hide_index=True,
         width="stretch",
+        height=min(520, 46 + 35 * len(out)),
+        column_config={
+            "clip": st.column_config.NumberColumn("Clip", width="small"),
+            "speaker": st.column_config.TextColumn("Speaker", width="small"),
+            "time": st.column_config.TextColumn("Time", width="small"),
+            "minute": st.column_config.NumberColumn("Minute", format="%.2f", width="small"),
+            "predicted_emotion": st.column_config.TextColumn("Emotion", width="small"),
+            "confidence": st.column_config.ProgressColumn(
+                "Confidence",
+                format="%.0%",
+                min_value=0.0,
+                max_value=1.0,
+                width="small",
+            ),
+            "transcript": st.column_config.TextColumn("Transcript", width="large"),
+        },
     )
-
