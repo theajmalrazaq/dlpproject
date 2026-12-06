@@ -55,7 +55,7 @@ FIG_DIR = _first_dir(
 )
 
 st.set_page_config(
-    page_title="Emotion Instrument · Urdu podcasts",
+    page_title="Podcast Emotion Explorer",
     page_icon="🎙️",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -122,14 +122,12 @@ def clock(seconds):
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
-st.caption("DLP · PHASE 2 · URDU PODCAST EMOTION · 12 LABELS")
-st.title("Read the model, not the wrapper.")
+st.caption("PODCAST EMOTION ANALYSIS")
+st.title("Explore emotions across a podcast episode")
 st.markdown(
-    "Upload a transcribed episode and every clip is scored against 12 emotions. "
-    "The trend, the per-clip confidence and the held-out figures that justify them "
-    "sit on one screen instead of separate tabs."
+    "Upload a CSV with a start time and transcript for each clip. Review the predicted "
+    "emotion for every clip, explore emotion shares over time, and download the results."
 )
-st.caption("e5-base · mean-pooled · MLP 512→256 · held-out macro-F1 0.206 on 12 classes")
 
 try:
     with st.spinner("Loading the encoder and emotion head (first run only)…"):
@@ -150,16 +148,7 @@ sel = cfg["selected"]
 labels = cfg["labels"]
 head_name = f"MLP {cfg['arch']['hidden'][0]}→{cfg['arch']['hidden'][1]}"
 
-band(
-    [
-        ("Encoder", cfg["encoder"].split("/")[-1], f"{cfg['pooling']}-pooled · {cfg['max_len']} tokens"),
-        ("Head", head_name, f"GELU · dropout {cfg['arch']['dropout']} · seed {sel['seed']}"),
-        ("Held-out macro-F1", f"{sel['test_macro_f1']:.3f}", f"validation {sel['val_macro_f1']:.3f}"),
-        ("Labels", str(len(labels)), "neutral + 11 emotions"),
-    ]
-)
-
-section("01", "Episode input", "dataset intake · one row per clip")
+section("", "Upload an episode", "CSV with one row per clip")
 
 up_col, guide_col = st.columns([1.3, 1], gap="medium")
 with up_col:
@@ -173,25 +162,16 @@ with up_col:
 with guide_col:
     with st.container(border=True):
         if uploaded is None:
-            st.markdown("**No episode loaded**")
+            st.markdown("**Upload an episode CSV to begin**")
             st.markdown(
-                "The app scores every clip of one episode at a time. Drop the CSV exported "
-                "from the transcription pipeline — no sampling, no editing."
+                "Each row should represent one clip from a transcribed podcast episode."
             )
             st.markdown(
                 "1. time in seconds for the start of each clip\n"
                 "2. the Urdu transcript for that clip\n"
                 "3. one row per clip; speaker and segment_id are used when present"
             )
-            st.caption("Required: start_s · transcript — optional: human_transcript, speaker")
-        else:
-            st.markdown("**How the readout works**")
-            st.markdown(
-                "Each transcript is embedded with the e5 encoder, standardised with the "
-                "training scaler and passed through the 512→256 MLP. The softmax over 12 "
-                "labels is the confidence shown per clip."
-            )
-            st.caption("Weights and code ship with the repository · no episode data is stored")
+            st.caption("Required columns: start_s and transcript")
 
 if uploaded is None:
     st.caption("Awaiting an episode · nothing is scored until you run it")
@@ -218,19 +198,6 @@ df = df.copy()
 df["start_s"] = pd.to_numeric(df["start_s"])
 df["transcript"] = df["transcript"].fillna("").astype(str)
 df = df.sort_values("start_s").reset_index(drop=True)
-
-band(
-    [
-        ("Clips", str(len(df)), uploaded.name[:34]),
-        ("Episode length", f"{df.start_s.max() / 60:.1f} min", "from the last clip start"),
-        (
-            "Speakers",
-            str(df["speaker"].nunique()) if "speaker" in df.columns else "—",
-            "from the speaker column" if "speaker" in df.columns else "no speaker column",
-        ),
-        ("Transcript", f"{df['transcript'].str.len().sum() / 1000:.1f}k chars", "input to the encoder"),
-    ]
-)
 
 run_col, hint_col = st.columns([1, 2.2], gap="medium")
 with run_col:
@@ -305,7 +272,7 @@ band(
     ]
 )
 
-section("02", "Clip readout", "confidence over all 12 labels")
+section("", "Predictions", "Select a clip to inspect its emotion scores")
 
 pick_col, note_col = st.columns([1, 1.5], gap="medium")
 with pick_col:
@@ -355,19 +322,12 @@ with readout_col:
 with evidence_col:
     st.metric("Predicted emotion", row.predicted_emotion)
     st.metric("Confidence", f"{row.confidence:.3f}", help="Softmax of the top label, not calibrated.")
-    confusion = FIG_DIR / "cm_emotion.png"
-    st.caption("EVIDENCE · WHAT THE MODEL CONFUSES")
-    if confusion.exists():
-        st.image(str(confusion), width="stretch")
-        st.caption("Held-out test confusion, row-normalised: 12 classes (left), 7 classes (right).")
-    else:
-        st.info("The confusion-matrix figure is not in this checkout.")
-
-section("03", "Timeline", "emotion share per bin · per-clip scatter")
+section("", "Emotion trends", "Share of clips in each 5-minute bin")
 
 ctl_a, ctl_b, ctl_c = st.columns([1.2, 1, 1.4], gap="medium")
 with ctl_a:
-    bin_min = st.slider("Trend bin (minutes)", 1, 15, 5)
+    bin_min = 5
+    st.caption("Time bin · 5 minutes")
 with ctl_b:
     hide_neutral = st.checkbox("Hide neutral", value=True)
 with ctl_c:
@@ -425,7 +385,7 @@ st.caption(
     "is least sure about. Hover for the transcript."
 )
 
-section("04", "Predictions", f"{len(out)} rows · sorted by start time")
+section("", "Clip predictions", f"{len(out)} clips · sorted by start time")
 
 columns = ["clip"] + (["speaker"] if "speaker" in out.columns else []) + [
     "time",
@@ -460,33 +420,3 @@ with download_col:
         width="stretch",
     )
 
-section("05", "Evidence", "held-out evaluation, from the phase 2 report")
-
-figures = [
-    ("qwen_vs_human.png", "How Qwen labels each human emotion (row-normalised). Almost every emotion collapses to neutral."),
-    ("label_budget.png", "Test macro-F1 (7 classes) against the share of training episodes with human labels."),
-    ("trend_nonneutral.png", "Share of non-neutral clips per 5-minute bin and genre, from Qwen labels (orange) and human labels (blue), with 95% CIs."),
-    ("ae_maps.png", "2-D autoencoder codes of all clips, coloured by human emotion (top) and genre (bottom), for the four embeddings."),
-    ("cm_genre.png", "Episode-level confusion for the genre classifier, the strongest task in the report."),
-]
-available = [(path, caption) for path, caption in figures if (FIG_DIR / path).exists()]
-if available:
-    for start in range(0, len(available), 2):
-        chunk = available[start : start + 2]
-        for col, (path, caption) in zip(st.columns(len(chunk), gap="medium"), chunk):
-            with col, st.container(border=True):
-                st.image(str(FIG_DIR / path), width="stretch")
-                st.caption(caption)
-    st.caption(
-        "Figures are rendered from the phase 2 report. The app does not retrain or "
-        "recalibrate; it applies the shipped weights."
-    )
-else:
-    st.info("No report figures were found next to this app. The readout still works; the evidence panel stays empty.")
-
-st.divider()
-st.caption(
-    f"Confidences are relative, not calibrated — held-out macro-F1 is {sel['test_macro_f1']:.3f} on "
-    f"12 classes, so read them as a ranking, not a probability of being right.  "
-    f"{cfg['encoder']} · MLP {cfg['arch']['hidden'][0]}→{cfg['arch']['hidden'][1]} · {len(labels)} labels"
-)
