@@ -28,6 +28,12 @@ output/
 output*/
 **/output/
 **/output_*/
+/data/
+/PhaseTwo/report/figures/
+/phase2/deliverables/figures/
+/phase2/deliverables/__results___files/
+/phase2/deliverables/demo_test_episode.csv
+/phase2/deliverables/__huggingface_repos__.json
 
 # IDEs and Editors
 .vscode/
